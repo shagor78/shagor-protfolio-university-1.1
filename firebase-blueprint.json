@@ -1,0 +1,346 @@
+{
+  "entities": {
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Global portfolio configuration, navigation labels, hero copy, section headings, profile details, and footer copy.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "availability": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "linkedin": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "linkedinHandle": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "github": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "githubHandle": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "resumePdfUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "resumeFileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "heroPortraitUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "heroGreeting": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "heroBio": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "heroPrimaryCta": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "heroSecondaryCta": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "heroResumeCta": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "aboutEyebrow": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "aboutTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "aboutParagraphs": { "type": "array", "description": "Narrative biography paragraphs (max 15)." },
+        "aboutGoalTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "aboutGoalText": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "aboutEducationTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "aboutTrainingTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "showEducationSection": { "type": "boolean" },
+        "showTrainingSection": { "type": "boolean" },
+        "experienceEyebrow": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "experienceTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "projectsEyebrow": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "projectsTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "projectsAllLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "skillsEyebrow": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "skillsTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "skillsSearchPlaceholder": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "skillsAllLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "blogEyebrow": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "blogTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "blogSubtitle": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "blogBackLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "blogAllLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "blogReadMoreLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "contactEyebrow": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "contactTitle": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "contactSubtitle": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "contactSubmitLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "footerResumeLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "navHomeLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "navAboutLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "navExperienceLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "navProjectsLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "navSkillsLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "navBlogLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "navContactLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brandName",
+        "fullName",
+        "role",
+        "location",
+        "phone",
+        "email",
+        "resumePdfUrl",
+        "resumeFileName",
+        "heroPortraitUrl",
+        "heroGreeting",
+        "heroBio",
+        "heroPrimaryCta",
+        "heroSecondaryCta",
+        "heroResumeCta",
+        "aboutEyebrow",
+        "aboutTitle",
+        "aboutParagraphs",
+        "aboutGoalTitle",
+        "aboutGoalText",
+        "aboutEducationTitle",
+        "aboutTrainingTitle",
+        "showEducationSection",
+        "showTrainingSection",
+        "experienceEyebrow",
+        "experienceTitle",
+        "projectsEyebrow",
+        "projectsTitle",
+        "projectsAllLabel",
+        "skillsEyebrow",
+        "skillsTitle",
+        "skillsSearchPlaceholder",
+        "skillsAllLabel",
+        "blogEyebrow",
+        "blogTitle",
+        "blogSubtitle",
+        "blogBackLabel",
+        "blogAllLabel",
+        "blogReadMoreLabel",
+        "contactEyebrow",
+        "contactTitle",
+        "contactSubtitle",
+        "contactSubmitLabel",
+        "footerResumeLabel",
+        "navHomeLabel",
+        "navAboutLabel",
+        "navExperienceLabel",
+        "navProjectsLabel",
+        "navSkillsLabel",
+        "navBlogLabel",
+        "navContactLabel",
+        "updatedAt"
+      ]
+    },
+    "HeroStat": {
+      "title": "HeroStat",
+      "description": "KPI metric displayed in the bottom Hero bar.",
+      "type": "object",
+      "properties": {
+        "value": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "icon": { "type": "string", "enum": ["briefcase", "servers", "graduation", "award"] },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["value", "label", "icon", "order", "visibility", "updatedAt"]
+    },
+    "HeroStackTile": {
+      "title": "HeroStackTile",
+      "description": "Interactive technology stack tile in the Hero right grid.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "iconKey": {
+          "type": "string",
+          "enum": ["aws", "docker", "kubernetes", "linux", "bash", "github", "grafana", "terraform"]
+        },
+        "targetSkillCategory": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "showLabel": { "type": "boolean" },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "iconKey", "targetSkillCategory", "showLabel", "order", "visibility", "updatedAt"]
+    },
+    "EducationItem": {
+      "title": "EducationItem",
+      "description": "Academic degree entry in the About section.",
+      "type": "object",
+      "properties": {
+        "degree": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "institution": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "period": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "detail": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["degree", "institution", "period", "detail", "order", "visibility", "updatedAt"]
+    },
+    "TrainingCourseItem": {
+      "title": "TrainingCourseItem",
+      "description": "Professional training course with viewable and downloadable certificate.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "certificateImage": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "certificateFileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "provider", "certificateImage", "certificateFileName", "order", "visibility", "updatedAt"]
+    },
+    "ExperienceItem": {
+      "title": "ExperienceItem",
+      "description": "Work experience role or certification track entry.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "company": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "period": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "badgeText": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "badgeTone": { "type": "string", "enum": ["emerald", "sky"] },
+        "tags": { "type": "array" },
+        "highlights": { "type": "array" },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "company", "location", "period", "tags", "highlights", "order", "visibility", "updatedAt"]
+    },
+    "ProjectItem": {
+      "title": "ProjectItem",
+      "description": "Portfolio infrastructure or DevOps project card.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "impact": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "image": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "repoUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "stack": { "type": "array" },
+        "architectureHighlights": { "type": "array" },
+        "deliverables": { "type": "array" },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "summary", "impact", "stack", "architectureHighlights", "deliverables", "order", "visibility", "updatedAt"]
+    },
+    "SkillCategory": {
+      "title": "SkillCategory",
+      "description": "Technical skill card belonging to a skill group.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "group": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "skills": { "type": "array" },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "group", "skills", "order", "visibility", "updatedAt"]
+    },
+    "NavItem": {
+      "title": "NavItem",
+      "description": "Configurable top navigation bar link or action button.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "target": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "variant": { "type": "string", "enum": ["link", "cta"] },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "target", "variant", "order", "visibility", "updatedAt"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Social-style engineering note with optional uploaded image/video and engagement counters.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "date": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "readTime": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "excerpt": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "mediaType": { "type": "string", "enum": ["none", "image", "video"] },
+        "views": { "type": "number" },
+        "likes": { "type": "number" },
+        "keyTakeaways": { "type": "array" },
+        "content": { "type": "array" },
+        "order": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "date", "readTime", "excerpt", "mediaUrl", "mediaType", "views", "likes", "keyTakeaways", "content", "order", "visibility", "updatedAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Visitor inquiry submitted from the portfolio Contact section.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["unread", "read", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized portfolio administrator account.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Singleton site settings and editable section copy ('main')."
+    },
+    "/heroStats/{statId}": {
+      "schema": { "$ref": "#/entities/HeroStat" },
+      "description": "Hero bottom KPI strip metrics."
+    },
+    "/heroStackTiles/{tileId}": {
+      "schema": { "$ref": "#/entities/HeroStackTile" },
+      "description": "Hero 2x4 technology tiles."
+    },
+    "/educationItems/{eduId}": {
+      "schema": { "$ref": "#/entities/EducationItem" },
+      "description": "Education timeline entries in About section."
+    },
+    "/trainingCourses/{courseId}": {
+      "schema": { "$ref": "#/entities/TrainingCourseItem" },
+      "description": "Training courses & downloadable certificates in About section."
+    },
+    "/experiences/{expId}": {
+      "schema": { "$ref": "#/entities/ExperienceItem" },
+      "description": "Work experience and training track tabs."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ProjectItem" },
+      "description": "Featured DevOps and infrastructure project cards."
+    },
+    "/skillCategories/{catId}": {
+      "schema": { "$ref": "#/entities/SkillCategory" },
+      "description": "Technical skills categories and badges."
+    },
+    "/blogPosts/{postId}": {
+      "schema": { "$ref": "#/entities/BlogPost" },
+      "description": "Independent social-style engineering blog posts."
+    },
+    "/navItems/{navId}": {
+      "schema": { "$ref": "#/entities/NavItem" },
+      "description": "Dynamic top navigation bar items, positions, and action buttons."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Visitor messages submitted via contact form (PII isolated to admins)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Administrator role registry."
+    }
+  }
+}

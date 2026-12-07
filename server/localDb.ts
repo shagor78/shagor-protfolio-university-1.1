@@ -1,0 +1,518 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_PORTFOLIO_CONTENT,
+  DEFAULT_SITE_SETTINGS,
+  type BlogPost,
+  type ContactMessageItem,
+  type EducationItem,
+  type ExperienceItem,
+  type HeroStackTile,
+  type HeroStat,
+  type NavItem,
+  type PortfolioContent,
+  type ProjectItem,
+  type SiteSettings,
+  type SkillCategory,
+  type TrainingCourseItem,
+} from '../src/data/resumeData.ts';
+import {
+  filterPublicItems,
+  isValidDocumentId,
+  sanitizeBlogPost,
+  sanitizeEducationItem,
+  sanitizeExperienceItem,
+  sanitizeHeroStackTile,
+  sanitizeHeroStat,
+  sanitizeNavItem,
+  sanitizeProjectItem,
+  sanitizeSiteSettings,
+  sanitizeSkillCategory,
+  sanitizeTrainingCourse,
+  sortByOrder,
+} from '../src/utils/cmsValidation.ts';
+
+export type CmsCollectionName =
+  | 'navItems'
+  | 'heroStats'
+  | 'heroStackTiles'
+  | 'educationItems'
+  | 'trainingCourses'
+  | 'experiences'
+  | 'projects'
+  | 'skillCategories'
+  | 'blogPosts';
+
+export const ALLOWED_CMS_COLLECTIONS: ReadonlySet<string> = new Set<CmsCollectionName>([
+  'navItems',
+  'heroStats',
+  'heroStackTiles',
+  'educationItems',
+  'trainingCourses',
+  'experiences',
+  'projects',
+  'skillCategories',
+  'blogPosts',
+]);
+
+export interface LocalPortfolioDatabase {
+  version: number;
+  updatedAt: string;
+  content: PortfolioContent;
+  contactMessages: ContactMessageItem[];
+}
+
+export class DbValidationError extends Error {
+  statusCode: number;
+
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = 'DbValidationError';
+    this.statusCode = statusCode;
+  }
+}
+
+function cloneDefaultContent(): PortfolioContent {
+  return structuredClone(DEFAULT_PORTFOLIO_CONTENT);
+}
+
+function normalizeBlogPostRecord(post: BlogPost, idx: number): BlogPost {
+  const sanitized = sanitizeBlogPost(post, idx);
+  return {
+    ...sanitized,
+    id: isValidDocumentId(post.id) ? post.id : `post-${idx + 1}`,
+  };
+}
+
+function normalizeCollectionArray<T extends { id: string; order?: number }>(
+  raw: unknown,
+  fallback: T[],
+  sanitizer: (item: T, index: number) => Omit<T, 'id'>,
+  prefix: string,
+): T[] {
+  if (!Array.isArray(raw)) {
+    return structuredClone(fallback);
+  }
+  const normalized = raw
+    .filter((entry): entry is T => Boolean(entry && typeof entry === 'object'))
+    .map((entry, idx) => {
+      const id = isValidDocumentId(entry.id) ? entry.id : `${prefix}-${idx + 1}`;
+      return {
+        ...(sanitizer(entry, idx) as T),
+        id,
+      };
+    });
+  return sortByOrder(normalized);
+}
+
+function normalizeDatabase(raw: Partial<LocalPortfolioDatabase> | null | undefined): LocalPortfolioDatabase {
+  const defaults = cloneDefaultContent();
+  const rawContent = (raw?.content || {}) as Partial<PortfolioContent>;
+
+  const mergedSettingsInput: SiteSettings = {
+    ...DEFAULT_SITE_SETTINGS,
+    ...(rawContent.settings || {}),
+    showEducationSection: rawContent.settings?.showEducationSection !== false,
+    showTrainingSection: rawContent.settings?.showTrainingSection !== false,
+    resumeFileName:
+      rawContent.settings?.resumeFileName || DEFAULT_SITE_SETTINGS.resumeFileName,
+    aboutParagraphs: Array.isArray(rawContent.settings?.aboutParagraphs)
+      ? rawContent.settings.aboutParagraphs
+      : [...DEFAULT_SITE_SETTINGS.aboutParagraphs],
+  };
+
+  const settingsChecked = sanitizeSiteSettings(mergedSettingsInput);
+  const settings =
+    settingsChecked.valid && settingsChecked.payload
+      ? settingsChecked.payload
+      : defaults.settings;
+
+  const content: PortfolioContent = {
+    settings,
+    navItems: normalizeCollectionArray<NavItem>(
+      rawContent.navItems,
+      defaults.navItems,
+      sanitizeNavItem,
+      'nav',
+    ),
+    heroStats: normalizeCollectionArray<HeroStat>(
+      rawContent.heroStats,
+      defaults.heroStats,
+      sanitizeHeroStat,
+      'stat',
+    ),
+    heroStackTiles: normalizeCollectionArray<HeroStackTile>(
+      rawContent.heroStackTiles,
+      defaults.heroStackTiles,
+      sanitizeHeroStackTile,
+      'tile',
+    ),
+    educationItems: normalizeCollectionArray<EducationItem>(
+      rawContent.educationItems,
+      defaults.educationItems,
+      sanitizeEducationItem,
+      'edu',
+    ),
+    trainingCourses: normalizeCollectionArray<TrainingCourseItem>(
+      rawContent.trainingCourses,
+      defaults.trainingCourses,
+      sanitizeTrainingCourse,
+      'course',
+    ),
+    experiences: normalizeCollectionArray<ExperienceItem>(
+      rawContent.experiences,
+      defaults.experiences,
+      sanitizeExperienceItem,
+      'exp',
+    ),
+    projects: normalizeCollectionArray<ProjectItem>(
+      rawContent.projects,
+      defaults.projects,
+      sanitizeProjectItem,
+      'proj',
+    ),
+    skillCategories: normalizeCollectionArray<SkillCategory>(
+      rawContent.skillCategories,
+      defaults.skillCategories,
+      sanitizeSkillCategory,
+      'skill',
+    ),
+    blogPosts: Array.isArray(rawContent.blogPosts)
+      ? sortByOrder(
+          rawContent.blogPosts
+            .filter((entry): entry is BlogPost => Boolean(entry && typeof entry === 'object'))
+            .map((entry, idx) => normalizeBlogPostRecord(entry, idx)),
+        )
+      : defaults.blogPosts,
+  };
+
+  const contactMessages: ContactMessageItem[] = Array.isArray(raw?.contactMessages)
+    ? raw.contactMessages
+        .filter((m): m is ContactMessageItem => Boolean(m && typeof m === 'object' && m.id))
+        .map((m) => ({
+          id: String(m.id),
+          name: String(m.name || '').slice(0, 120),
+          email: String(m.email || '').slice(0, 160),
+          subject: String(m.subject || '').slice(0, 200),
+          message: String(m.message || '').slice(0, 4000),
+          status:
+            m.status === 'read' || m.status === 'archived' ? m.status : ('unread' as const),
+          createdAt: typeof m.createdAt === 'string' ? m.createdAt : new Date().toISOString(),
+        }))
+    : [];
+
+  return {
+    version: 1,
+    updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+    content,
+    contactMessages,
+  };
+}
+
+export function createLocalPortfolioDb(
+  dbFilePath = path.resolve(process.cwd(), 'data', 'portfolio-db.json'),
+) {
+  const dir = path.dirname(dbFilePath);
+
+  function writeAtomic(data: LocalPortfolioDatabase): void {
+    fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${dbFilePath}.${process.pid}.${crypto.randomUUID().slice(0, 6)}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tmpPath, dbFilePath);
+  }
+
+  function readOrInitialize(): LocalPortfolioDatabase {
+    if (fs.existsSync(dbFilePath)) {
+      try {
+        const rawText = fs.readFileSync(dbFilePath, 'utf8');
+        const parsed = JSON.parse(rawText) as Partial<LocalPortfolioDatabase>;
+        return normalizeDatabase(parsed);
+      } catch (err) {
+        console.warn('Recovering local portfolio database from default seed:', err);
+      }
+    }
+    const fresh: LocalPortfolioDatabase = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      content: cloneDefaultContent(),
+      contactMessages: [],
+    };
+    writeAtomic(fresh);
+    return fresh;
+  }
+
+  function sanitizeByCollection(
+    colName: CmsCollectionName,
+    id: string,
+    rawItem: Record<string, unknown>,
+    fallbackOrder: number,
+  ): Record<string, unknown> {
+    switch (colName) {
+      case 'navItems':
+        return { ...sanitizeNavItem(rawItem as unknown as NavItem, fallbackOrder), id };
+      case 'heroStats':
+        return { ...sanitizeHeroStat(rawItem as unknown as HeroStat, fallbackOrder), id };
+      case 'heroStackTiles':
+        return { ...sanitizeHeroStackTile(rawItem as unknown as HeroStackTile, fallbackOrder), id };
+      case 'educationItems':
+        return { ...sanitizeEducationItem(rawItem as unknown as EducationItem, fallbackOrder), id };
+      case 'trainingCourses':
+        return { ...sanitizeTrainingCourse(rawItem as unknown as TrainingCourseItem, fallbackOrder), id };
+      case 'experiences':
+        return { ...sanitizeExperienceItem(rawItem as unknown as ExperienceItem, fallbackOrder), id };
+      case 'projects':
+        return { ...sanitizeProjectItem(rawItem as unknown as ProjectItem, fallbackOrder), id };
+      case 'skillCategories':
+        return { ...sanitizeSkillCategory(rawItem as unknown as SkillCategory, fallbackOrder), id };
+      case 'blogPosts':
+        return { ...sanitizeBlogPost(rawItem as unknown as BlogPost, fallbackOrder), id };
+    }
+  }
+
+  return {
+    dbFilePath,
+
+    ensureReady(): LocalPortfolioDatabase {
+      return readOrInitialize();
+    },
+
+    getPortfolioContent(includeDrafts: boolean): {
+      content: PortfolioContent;
+      isSeeded: boolean;
+      needsNavSeed: boolean;
+    } {
+      const db = readOrInitialize();
+      if (includeDrafts) {
+        return {
+          content: db.content,
+          isSeeded: true,
+          needsNavSeed: false,
+        };
+      }
+      return {
+        content: {
+          settings: db.content.settings,
+          navItems: sortByOrder(filterPublicItems(db.content.navItems)),
+          heroStats: sortByOrder(filterPublicItems(db.content.heroStats)),
+          heroStackTiles: sortByOrder(filterPublicItems(db.content.heroStackTiles)),
+          educationItems: sortByOrder(filterPublicItems(db.content.educationItems)),
+          trainingCourses: sortByOrder(filterPublicItems(db.content.trainingCourses)),
+          experiences: sortByOrder(filterPublicItems(db.content.experiences)),
+          projects: sortByOrder(filterPublicItems(db.content.projects)),
+          skillCategories: sortByOrder(filterPublicItems(db.content.skillCategories)),
+          blogPosts: sortByOrder(filterPublicItems(db.content.blogPosts)),
+        },
+        isSeeded: true,
+        needsNavSeed: false,
+      };
+    },
+
+    resetToDefaultPortfolio(): LocalPortfolioDatabase {
+      const current = readOrInitialize();
+      const next: LocalPortfolioDatabase = {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        content: cloneDefaultContent(),
+        contactMessages: current.contactMessages,
+      };
+      writeAtomic(next);
+      return next;
+    },
+
+    updateSettings(input: SiteSettings): SiteSettings {
+      const current = readOrInitialize();
+      const merged: SiteSettings = {
+        ...current.content.settings,
+        ...input,
+      };
+      const checked = sanitizeSiteSettings(merged);
+      if (!checked.valid || !checked.payload) {
+        throw new DbValidationError(checked.error || 'Invalid site settings.', 400);
+      }
+      current.content.settings = checked.payload;
+      current.updatedAt = new Date().toISOString();
+      writeAtomic(current);
+      return checked.payload;
+    },
+
+    upsertCollectionItem(
+      colName: CmsCollectionName,
+      id: string,
+      rawItem: Record<string, unknown>,
+    ): Record<string, unknown> {
+      if (!ALLOWED_CMS_COLLECTIONS.has(colName)) {
+        throw new DbValidationError(`Unsupported collection: ${colName}`, 400);
+      }
+      if (!isValidDocumentId(id)) {
+        throw new DbValidationError('Invalid document ID.', 400);
+      }
+      const db = readOrInitialize();
+      const contentMap = db.content as unknown as Record<
+        CmsCollectionName,
+        Array<Record<string, unknown> & { id: string; order?: number }>
+      >;
+      const list = contentMap[colName];
+      const existingIndex = list.findIndex((entry) => entry.id === id);
+      const fallbackOrder = existingIndex >= 0 ? existingIndex : list.length;
+      const sanitized = sanitizeByCollection(colName, id, rawItem, fallbackOrder) as Record<string, unknown> & {
+        id: string;
+        order?: number;
+      };
+
+      const updatedList =
+        existingIndex >= 0
+          ? list.map((entry, idx) => (idx === existingIndex ? sanitized : entry))
+          : [...list, sanitized];
+
+      contentMap[colName] = sortByOrder(updatedList);
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return sanitized;
+    },
+
+    reorderNavItems(items: NavItem[]): NavItem[] {
+      if (!Array.isArray(items)) {
+        throw new DbValidationError('Expected an array of navigation items.', 400);
+      }
+      const db = readOrInitialize();
+      const nextNav: NavItem[] = [];
+      items.forEach((item, index) => {
+        if (!item || typeof item !== 'object' || !isValidDocumentId(item.id)) {
+          throw new DbValidationError('Invalid navigation item in reorder payload.', 400);
+        }
+        nextNav.push({
+          ...sanitizeNavItem({ ...item, order: index }, index),
+          id: item.id,
+        });
+      });
+      db.content.navItems = sortByOrder(nextNav);
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return db.content.navItems;
+    },
+
+    deleteCollectionItem(colName: CmsCollectionName, id: string): boolean {
+      if (!ALLOWED_CMS_COLLECTIONS.has(colName)) {
+        throw new DbValidationError(`Unsupported collection: ${colName}`, 400);
+      }
+      if (!isValidDocumentId(id)) {
+        throw new DbValidationError('Invalid document ID.', 400);
+      }
+      const db = readOrInitialize();
+      const list = db.content[colName] as Array<{ id: string }>;
+      const filtered = list.filter((entry) => entry.id !== id);
+      if (filtered.length === list.length) {
+        return false;
+      }
+      (db.content[colName] as Array<{ id: string }>) = filtered;
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return true;
+    },
+
+    incrementBlogView(id: string): number | null {
+      if (!isValidDocumentId(id)) return null;
+      const db = readOrInitialize();
+      const post = db.content.blogPosts.find((p) => p.id === id && p.visibility !== 'draft');
+      if (!post) return null;
+      post.views = Math.max(0, Number(post.views || 0)) + 1;
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return post.views;
+    },
+
+    toggleBlogLike(id: string, delta: number): { ok: boolean; likes: number } {
+      if (!isValidDocumentId(id)) {
+        return { ok: false, likes: 0 };
+      }
+      if (delta !== 1 && delta !== -1) {
+        throw new DbValidationError('Like delta must be 1 or -1.', 400);
+      }
+      const db = readOrInitialize();
+      const post = db.content.blogPosts.find((p) => p.id === id && p.visibility !== 'draft');
+      if (!post) {
+        return { ok: false, likes: 0 };
+      }
+      post.likes = Math.max(0, Number(post.likes || 0) + delta);
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return { ok: true, likes: post.likes };
+    },
+
+    createContactMessage(input: {
+      name: string;
+      email: string;
+      subject: string;
+      message: string;
+    }): ContactMessageItem {
+      const name = String(input.name || '').trim().slice(0, 120);
+      const email = String(input.email || '').trim().slice(0, 160);
+      const subject = String(input.subject || '').trim().slice(0, 200);
+      const message = String(input.message || '').trim().slice(0, 4000);
+
+      if (!name || !email || !subject || !message) {
+        throw new DbValidationError('Name, email, subject, and message are required.', 400);
+      }
+      if (!email.includes('@') || email.length < 5) {
+        throw new DbValidationError('Please enter a valid email address.', 400);
+      }
+
+      const db = readOrInitialize();
+      const created: ContactMessageItem = {
+        id: `msg-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
+        name,
+        email,
+        subject,
+        message,
+        status: 'unread',
+        createdAt: new Date().toISOString(),
+      };
+      db.contactMessages = [created, ...db.contactMessages].slice(0, 500);
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return created;
+    },
+
+    listContactMessages(): ContactMessageItem[] {
+      const db = readOrInitialize();
+      return [...db.contactMessages].sort((a, b) =>
+        (b.createdAt || '').localeCompare(a.createdAt || ''),
+      );
+    },
+
+    updateContactMessageStatus(
+      id: string,
+      status: 'unread' | 'read' | 'archived',
+    ): ContactMessageItem | null {
+      if (!isValidDocumentId(id)) {
+        throw new DbValidationError('Invalid message ID.', 400);
+      }
+      if (status !== 'unread' && status !== 'read' && status !== 'archived') {
+        throw new DbValidationError('Invalid message status.', 400);
+      }
+      const db = readOrInitialize();
+      const msg = db.contactMessages.find((m) => m.id === id);
+      if (!msg) return null;
+      msg.status = status;
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return msg;
+    },
+
+    deleteContactMessage(id: string): boolean {
+      if (!isValidDocumentId(id)) {
+        throw new DbValidationError('Invalid message ID.', 400);
+      }
+      const db = readOrInitialize();
+      const next = db.contactMessages.filter((m) => m.id !== id);
+      if (next.length === db.contactMessages.length) {
+        return false;
+      }
+      db.contactMessages = next;
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return true;
+    },
+  };
+}

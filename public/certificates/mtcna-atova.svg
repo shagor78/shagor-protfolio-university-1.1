@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" width="1200" height="840">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#071133"/>
+      <stop offset="55%" stop-color="#0f235f"/>
+      <stop offset="100%" stop-color="#20185a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="55%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#c084fc"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="840" fill="url(#bg)"/>
+  <rect x="28" y="28" width="1144" height="784" rx="20" fill="none" stroke="url(#accent)" stroke-width="2.5" opacity="0.75"/>
+  <rect x="44" y="44" width="1112" height="752" rx="14" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1"/>
+  <circle cx="1030" cy="175" r="145" fill="#22d3ee" opacity="0.06"/>
+  <circle cx="180" cy="675" r="165" fill="#c084fc" opacity="0.06"/>
+
+  <text x="600" y="130" text-anchor="middle" fill="#22d3ee" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" letter-spacing="6">CERTIFICATE OF TRAINING</text>
+  <rect x="480" y="150" width="240" height="3" rx="1.5" fill="url(#accent)"/>
+
+  <text x="600" y="215" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="22">This certifies that</text>
+  <text x="600" y="295" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="56" font-weight="800">MD. Shagor Islam</text>
+  <line x1="300" y1="322" x2="900" y2="322" stroke="#22d3ee" stroke-opacity="0.4" stroke-width="1.5"/>
+
+  <text x="600" y="382" text-anchor="middle" fill="#cbd5e1" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="22">has completed the enterprise MikroTik network engineering course</text>
+  <text x="600" y="452" text-anchor="middle" fill="url(#accent)" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="40" font-weight="800">MTCNA — MikroTik Certified Associate</text>
+  <text x="600" y="505" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20">RouterOS · Bandwidth Queues · Firewall Filtering · Bridging · Routing · Tunneling &amp; VPN</text>
+
+  <rect x="415" y="545" width="370" height="48" rx="24" fill="#22d3ee" fill-opacity="0.14" stroke="#22d3ee" stroke-opacity="0.45"/>
+  <text x="600" y="576" text-anchor="middle" fill="#e0f2fe" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700">Issued by Atova Technology</text>
+
+  <g transform="translate(170, 680)">
+    <line x1="0" y1="0" x2="240" y2="0" stroke="#ffffff" stroke-opacity="0.3"/>
+    <text x="120" y="28" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="600">Atova Technology</text>
+    <text x="120" y="50" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13">Dhaka, Bangladesh</text>
+  </g>
+
+  <g transform="translate(600, 700)">
+    <circle cx="0" cy="0" r="42" fill="#0b1947" stroke="url(#accent)" stroke-width="3"/>
+    <circle cx="0" cy="0" r="32" fill="none" stroke="#22d3ee" stroke-opacity="0.5" stroke-dasharray="4 4"/>
+    <path d="M-12 2 L-3 11 L15 -9" fill="none" stroke="#34d399" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <g transform="translate(790, 680)">
+    <line x1="0" y1="0" x2="240" y2="0" stroke="#ffffff" stroke-opacity="0.3"/>
+    <text x="120" y="28" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="600">Credential Verified</text>
+    <text x="120" y="50" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="13">MikroTik MTCNA Track</text>
+  </g>
+</svg>

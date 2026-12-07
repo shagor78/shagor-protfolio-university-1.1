@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+    color-scheme: dark;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+.hero-cosmic-bg {
+  background:
+    radial-gradient(circle at 67% 46%, rgba(124, 58, 237, 0.42) 0%, rgba(37, 99, 235, 0.22) 34%, transparent 62%),
+    radial-gradient(circle at 86% 24%, rgba(168, 85, 247, 0.44) 0%, transparent 45%),
+    radial-gradient(circle at 18% 72%, rgba(56, 189, 248, 0.22) 0%, transparent 48%),
+    linear-gradient(115deg, #061542 0%, #0d2b82 36%, #24258d 68%, #472595 100%);
+}
+
+.hero-portrait-mask {
+  -webkit-mask-image:
+    radial-gradient(closest-side at 50% 48%, #000 62%, rgba(0, 0, 0, 0.72) 80%, transparent 99%),
+    linear-gradient(to top, transparent 0%, #000 18%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(closest-side at 50% 48%, #000 62%, rgba(0, 0, 0, 0.72) 80%, transparent 99%),
+    linear-gradient(to top, transparent 0%, #000 18%);
+  mask-composite: intersect;
+}
+
+.nav-active-glow {
+  background: linear-gradient(135deg, #3b82f6 0%, #6366f1 55%, #a855f7 100%);
+  box-shadow:
+    0 0 18px rgba(99, 102, 241, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.cta-primary-glow {
+  background: linear-gradient(90deg, #22d3ee 0%, #3b82f6 38%, #8b5cf6 74%, #d946ef 100%);
+  box-shadow:
+    0 8px 28px rgba(99, 102, 241, 0.5),
+    0 0 22px rgba(56, 189, 248, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.cta-primary-glow:hover {
+  box-shadow:
+    0 10px 34px rgba(139, 92, 246, 0.62),
+    0 0 28px rgba(34, 211, 238, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.glass-stack-tile {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.05) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow:
+    0 10px 26px rgba(6, 12, 48, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(12px);
+}
+
+.glass-kpi-bar {
+  background: linear-gradient(180deg, rgba(16, 26, 74, 0.72) 0%, rgba(12, 20, 62, 0.86) 100%);
+  border: 1px solid rgba(125, 165, 255, 0.25);
+  box-shadow:
+    0 18px 45px rgba(5, 10, 38, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

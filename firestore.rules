@@ -1,0 +1,430 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'infopersonal.wrok@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isStrList(arr, maxItems, maxItemLen) {
+      return arr is list && arr.size() <= maxItems && (
+        arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen)
+      );
+    }
+
+    function isValidVisibility(val) {
+      return val is string && (val == 'public' || val == 'draft');
+    }
+
+    function isPublicVisibility(data) {
+      return data.visibility == 'public';
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+        'brandName', 'fullName', 'role', 'availability', 'location', 'phone', 'email',
+        'linkedin', 'linkedinHandle', 'github', 'githubHandle', 'resumePdfUrl', 'resumeFileName',
+        'heroPortraitUrl', 'heroGreeting', 'heroBio', 'heroPrimaryCta', 'heroSecondaryCta',
+        'heroResumeCta', 'aboutEyebrow', 'aboutTitle', 'aboutParagraphs', 'aboutGoalTitle',
+        'aboutGoalText', 'aboutEducationTitle', 'aboutTrainingTitle', 'showEducationSection',
+        'showTrainingSection', 'experienceEyebrow', 'experienceTitle', 'projectsEyebrow',
+        'projectsTitle', 'projectsAllLabel', 'skillsEyebrow', 'skillsTitle',
+        'skillsSearchPlaceholder', 'skillsAllLabel', 'blogEyebrow', 'blogTitle', 'blogSubtitle',
+        'blogBackLabel', 'blogAllLabel', 'blogReadMoreLabel', 'contactEyebrow', 'contactTitle',
+        'contactSubtitle', 'contactSubmitLabel', 'footerResumeLabel', 'navHomeLabel',
+        'navAboutLabel', 'navExperienceLabel', 'navProjectsLabel', 'navSkillsLabel',
+        'navBlogLabel', 'navContactLabel', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'brandName', 'fullName', 'role', 'availability', 'location', 'phone', 'email',
+        'linkedin', 'linkedinHandle', 'github', 'githubHandle', 'resumePdfUrl', 'resumeFileName',
+        'heroPortraitUrl', 'heroGreeting', 'heroBio', 'heroPrimaryCta', 'heroSecondaryCta',
+        'heroResumeCta', 'aboutEyebrow', 'aboutTitle', 'aboutParagraphs', 'aboutGoalTitle',
+        'aboutGoalText', 'aboutEducationTitle', 'aboutTrainingTitle', 'showEducationSection',
+        'showTrainingSection', 'experienceEyebrow', 'experienceTitle', 'projectsEyebrow',
+        'projectsTitle', 'projectsAllLabel', 'skillsEyebrow', 'skillsTitle',
+        'skillsSearchPlaceholder', 'skillsAllLabel', 'blogEyebrow', 'blogTitle', 'blogSubtitle',
+        'blogBackLabel', 'blogAllLabel', 'blogReadMoreLabel', 'contactEyebrow', 'contactTitle',
+        'contactSubtitle', 'contactSubmitLabel', 'footerResumeLabel', 'navHomeLabel',
+        'navAboutLabel', 'navExperienceLabel', 'navProjectsLabel', 'navSkillsLabel',
+        'navBlogLabel', 'navContactLabel', 'updatedAt'
+      ]) &&
+      isStr(data.brandName, 1, 60) &&
+      isStr(data.fullName, 1, 120) &&
+      isStr(data.role, 1, 120) &&
+      isStr(data.availability, 0, 120) &&
+      isStr(data.location, 1, 160) &&
+      isStr(data.phone, 1, 60) &&
+      isStr(data.email, 3, 160) &&
+      isStr(data.linkedin, 0, 300) &&
+      isStr(data.linkedinHandle, 0, 160) &&
+      isStr(data.github, 0, 300) &&
+      isStr(data.githubHandle, 0, 160) &&
+      isStr(data.resumePdfUrl, 1, 500) &&
+      isStr(data.resumeFileName, 1, 200) &&
+      isStr(data.heroPortraitUrl, 1, 500) &&
+      isStr(data.heroGreeting, 1, 80) &&
+      isStr(data.heroBio, 1, 1000) &&
+      isStr(data.heroPrimaryCta, 1, 60) &&
+      isStr(data.heroSecondaryCta, 1, 60) &&
+      isStr(data.heroResumeCta, 1, 60) &&
+      isStr(data.aboutEyebrow, 1, 80) &&
+      isStr(data.aboutTitle, 1, 240) &&
+      isStrList(data.aboutParagraphs, 15, 2500) &&
+      isStr(data.aboutGoalTitle, 1, 80) &&
+      isStr(data.aboutGoalText, 1, 800) &&
+      isStr(data.aboutEducationTitle, 1, 80) &&
+      isStr(data.aboutTrainingTitle, 1, 80) &&
+      data.showEducationSection is bool &&
+      data.showTrainingSection is bool &&
+      isStr(data.experienceEyebrow, 1, 80) &&
+      isStr(data.experienceTitle, 1, 240) &&
+      isStr(data.projectsEyebrow, 1, 80) &&
+      isStr(data.projectsTitle, 1, 240) &&
+      isStr(data.projectsAllLabel, 1, 40) &&
+      isStr(data.skillsEyebrow, 1, 80) &&
+      isStr(data.skillsTitle, 1, 240) &&
+      isStr(data.skillsSearchPlaceholder, 1, 120) &&
+      isStr(data.skillsAllLabel, 1, 40) &&
+      isStr(data.blogEyebrow, 1, 80) &&
+      isStr(data.blogTitle, 1, 240) &&
+      isStr(data.blogSubtitle, 1, 600) &&
+      isStr(data.blogBackLabel, 1, 60) &&
+      isStr(data.blogAllLabel, 1, 40) &&
+      isStr(data.blogReadMoreLabel, 1, 60) &&
+      isStr(data.contactEyebrow, 1, 80) &&
+      isStr(data.contactTitle, 1, 240) &&
+      isStr(data.contactSubtitle, 1, 400) &&
+      isStr(data.contactSubmitLabel, 1, 60) &&
+      isStr(data.footerResumeLabel, 1, 80) &&
+      isStr(data.navHomeLabel, 1, 40) &&
+      isStr(data.navAboutLabel, 1, 40) &&
+      isStr(data.navExperienceLabel, 1, 40) &&
+      isStr(data.navProjectsLabel, 1, 40) &&
+      isStr(data.navSkillsLabel, 1, 40) &&
+      isStr(data.navBlogLabel, 1, 40) &&
+      isStr(data.navContactLabel, 1, 40) &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidNavItem(data) {
+      return data.keys().hasAll(['label', 'target', 'variant', 'order', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['label', 'target', 'variant', 'order', 'visibility', 'updatedAt']) &&
+        isStr(data.label, 1, 40) &&
+        isStr(data.target, 1, 300) &&
+        (data.variant == 'link' || data.variant == 'cta') &&
+        data.order is number &&
+        isValidVisibility(data.visibility) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidHeroStat(data) {
+      return data.keys().hasAll(['value', 'label', 'icon', 'order', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['value', 'label', 'icon', 'order', 'visibility', 'updatedAt']) &&
+        isStr(data.value, 1, 60) &&
+        isStr(data.label, 1, 120) &&
+        (data.icon == 'briefcase' || data.icon == 'servers' || data.icon == 'graduation' || data.icon == 'award') &&
+        data.order is number &&
+        isValidVisibility(data.visibility) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidHeroStackTile(data) {
+      return data.keys().hasAll(['label', 'iconKey', 'targetSkillCategory', 'showLabel', 'order', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['label', 'iconKey', 'targetSkillCategory', 'showLabel', 'order', 'visibility', 'updatedAt']) &&
+        isStr(data.label, 1, 60) &&
+        (data.iconKey in ['aws', 'docker', 'kubernetes', 'linux', 'bash', 'github', 'grafana', 'terraform']) &&
+        isStr(data.targetSkillCategory, 1, 120) &&
+        data.showLabel is bool &&
+        data.order is number &&
+        isValidVisibility(data.visibility) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidEducationItem(data) {
+      return data.keys().hasAll(['degree', 'institution', 'period', 'detail', 'order', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['degree', 'institution', 'period', 'detail', 'order', 'visibility', 'updatedAt']) &&
+        isStr(data.degree, 1, 200) &&
+        isStr(data.institution, 1, 200) &&
+        isStr(data.period, 1, 120) &&
+        isStr(data.detail, 0, 600) &&
+        data.order is number &&
+        isValidVisibility(data.visibility) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidTrainingCourse(data) {
+      return data.keys().hasAll(['title', 'provider', 'certificateImage', 'certificateFileName', 'order', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'provider', 'certificateImage', 'certificateFileName', 'order', 'visibility', 'updatedAt']) &&
+        isStr(data.title, 1, 160) &&
+        isStr(data.provider, 1, 160) &&
+        isStr(data.certificateImage, 1, 500) &&
+        isStr(data.certificateFileName, 1, 200) &&
+        data.order is number &&
+        isValidVisibility(data.visibility) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidExperience(data) {
+      return data.keys().hasAll(['role', 'company', 'location', 'period', 'badgeText', 'badgeTone', 'tags', 'highlights', 'order', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['role', 'company', 'location', 'period', 'badgeText', 'badgeTone', 'tags', 'highlights', 'order', 'visibility', 'updatedAt']) &&
+        isStr(data.role, 1, 160) &&
+        isStr(data.company, 1, 160) &&
+        isStr(data.location, 1, 160) &&
+        isStr(data.period, 1, 120) &&
+        isStr(data.badgeText, 0, 60) &&
+        (data.badgeTone == 'emerald' || data.badgeTone == 'sky') &&
+        isStrList(data.tags, 25, 100) &&
+        isStrList(data.highlights, 30, 800) &&
+        data.order is number &&
+        isValidVisibility(data.visibility) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['title', 'category', 'summary', 'impact', 'image', 'repoUrl', 'stack', 'architectureHighlights', 'deliverables', 'order', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'category', 'summary', 'impact', 'image', 'repoUrl', 'stack', 'architectureHighlights', 'deliverables', 'order', 'visibility', 'updatedAt']) &&
+        isStr(data.title, 1, 200) &&
+        isStr(data.category, 1, 80) &&
+        isStr(data.summary, 1, 1200) &&
+        isStr(data.impact, 1, 500) &&
+        isStr(data.image, 0, 500) &&
+        isStr(data.repoUrl, 0, 400) &&
+        isStrList(data.stack, 25, 100) &&
+        isStrList(data.architectureHighlights, 20, 600) &&
+        isStrList(data.deliverables, 20, 400) &&
+        data.order is number &&
+        isValidVisibility(data.visibility) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSkillCategory(data) {
+      return data.keys().hasAll(['title', 'group', 'skills', 'order', 'visibility', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'group', 'skills', 'order', 'visibility', 'updatedAt']) &&
+        isStr(data.title, 1, 160) &&
+        isStr(data.group, 1, 80) &&
+        isStrList(data.skills, 40, 120) &&
+        data.order is number &&
+        isValidVisibility(data.visibility) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+        'title', 'category', 'date', 'readTime', 'excerpt', 'mediaUrl', 'mediaType',
+        'views', 'likes', 'keyTakeaways', 'content', 'order', 'visibility', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title', 'category', 'date', 'readTime', 'excerpt', 'mediaUrl', 'mediaType',
+        'views', 'likes', 'keyTakeaways', 'content', 'order', 'visibility', 'updatedAt'
+      ]) &&
+      isStr(data.title, 1, 240) &&
+      isStr(data.category, 1, 80) &&
+      isStr(data.date, 1, 60) &&
+      isStr(data.readTime, 1, 40) &&
+      isStr(data.excerpt, 1, 1500) &&
+      isStr(data.mediaUrl, 0, 500) &&
+      (data.mediaType in ['none', 'image', 'video']) &&
+      data.views is int && data.views >= 0 &&
+      data.likes is int && data.likes >= 0 &&
+      isStrList(data.keyTakeaways, 20, 500) &&
+      isStrList(data.content, 40, 3000) &&
+      data.order is number &&
+      isValidVisibility(data.visibility) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBlogEngagementUpdate() {
+      return isPublicVisibility(existing()) &&
+        incoming().updatedAt == existing().updatedAt &&
+        incoming().views >= existing().views &&
+        incoming().views <= existing().views + 1 &&
+        incoming().likes >= existing().likes - 1 &&
+        incoming().likes <= existing().likes + 1;
+    }
+
+    function isValidContactMessageCreate(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
+        isStr(data.name, 2, 120) &&
+        isStr(data.email, 3, 160) &&
+        isStr(data.subject, 3, 200) &&
+        isStr(data.message, 10, 4000) &&
+        data.status == 'unread' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidContactMessageUpdate(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
+        data.name == existing().name &&
+        data.email == existing().email &&
+        data.subject == existing().subject &&
+        data.message == existing().message &&
+        data.createdAt == existing().createdAt &&
+        (data.status in ['unread', 'read', 'archived']);
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt']) &&
+        isStr(data.email, 3, 160) &&
+        data.role == 'admin' &&
+        data.createdAt == request.time;
+    }
+
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'main';
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId) && settingId == 'main' && isAdmin() && isValidSiteSettings(incoming());
+      allow update: if isValidId(settingId) && settingId == 'main' && isAdmin() && isValidSiteSettings(incoming());
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /navItems/{navId} {
+      allow get: if isValidId(navId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(navId) && isAdmin() && isValidNavItem(incoming());
+      allow update: if isValidId(navId) && isAdmin() && isValidNavItem(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'target', 'variant', 'order', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(navId) && isAdmin();
+    }
+
+    match /heroStats/{statId} {
+      allow get: if isValidId(statId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(statId) && isAdmin() && isValidHeroStat(incoming());
+      allow update: if isValidId(statId) && isAdmin() && isValidHeroStat(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['value', 'label', 'icon', 'order', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(statId) && isAdmin();
+    }
+
+    match /heroStackTiles/{tileId} {
+      allow get: if isValidId(tileId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(tileId) && isAdmin() && isValidHeroStackTile(incoming());
+      allow update: if isValidId(tileId) && isAdmin() && isValidHeroStackTile(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['label', 'iconKey', 'targetSkillCategory', 'showLabel', 'order', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(tileId) && isAdmin();
+    }
+
+    match /educationItems/{eduId} {
+      allow get: if isValidId(eduId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(eduId) && isAdmin() && isValidEducationItem(incoming());
+      allow update: if isValidId(eduId) && isAdmin() && isValidEducationItem(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['degree', 'institution', 'period', 'detail', 'order', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(eduId) && isAdmin();
+    }
+
+    match /trainingCourses/{courseId} {
+      allow get: if isValidId(courseId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(courseId) && isAdmin() && isValidTrainingCourse(incoming());
+      allow update: if isValidId(courseId) && isAdmin() && isValidTrainingCourse(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'provider', 'certificateImage', 'certificateFileName', 'order', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    match /experiences/{expId} {
+      allow get: if isValidId(expId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(expId) && isAdmin() && isValidExperience(incoming());
+      allow update: if isValidId(expId) && isAdmin() && isValidExperience(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'company', 'location', 'period', 'badgeText', 'badgeTone', 'tags', 'highlights', 'order', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(expId) && isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(projectId) && isAdmin() && isValidProject(incoming());
+      allow update: if isValidId(projectId) && isAdmin() && isValidProject(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'summary', 'impact', 'image', 'repoUrl', 'stack', 'architectureHighlights', 'deliverables', 'order', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(projectId) && isAdmin();
+    }
+
+    match /skillCategories/{catId} {
+      allow get: if isValidId(catId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(catId) && isAdmin() && isValidSkillCategory(incoming());
+      allow update: if isValidId(catId) && isAdmin() && isValidSkillCategory(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'group', 'skills', 'order', 'visibility', 'updatedAt']);
+      allow delete: if isValidId(catId) && isAdmin();
+    }
+
+    match /blogPosts/{postId} {
+      allow get: if isValidId(postId) && ((resource != null && isPublicVisibility(existing())) || isAdmin());
+      allow list: if isPublicVisibility(existing()) || isAdmin();
+      allow create: if isValidId(postId) && isAdmin() && isValidBlogPost(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId) && isValidBlogPost(incoming()) && (
+        (
+          isAdmin() &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'date', 'readTime', 'excerpt', 'mediaUrl', 'mediaType',
+            'views', 'likes', 'keyTakeaways', 'content', 'order', 'visibility', 'updatedAt'
+          ])
+        ) ||
+        (
+          isValidBlogEngagementUpdate() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['views', 'likes'])
+        )
+      );
+      allow delete: if isValidId(postId) && isAdmin();
+    }
+
+    match /contactMessages/{messageId} {
+      allow get: if isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(messageId) && isValidContactMessageCreate(incoming());
+      allow update: if isValidId(messageId) && isAdmin() && isValidContactMessageUpdate(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && ((isEmailVerified() && request.auth.uid == adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isAdmin() && isValidAdminUser(incoming());
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,355 @@
+import type {
+  BlogPost,
+  EducationItem,
+  ExperienceItem,
+  HeroStackTile,
+  HeroStat,
+  NavItem,
+  ProjectItem,
+  SiteSettings,
+  SkillCategory,
+  TrainingCourseItem,
+  VisibilityStatus,
+} from '../data/resumeData.ts';
+
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'infopersonal.wrok@gmail.com';
+
+export function isValidDocumentId(id: string): boolean {
+  return typeof id === 'string' && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_\-]+$/.test(id);
+}
+
+export function slugifyId(raw: string, fallbackPrefix = 'item'): string {
+  const cleaned = raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  if (cleaned.length >= 2) {
+    return cleaned;
+  }
+  return `${fallbackPrefix}-${Date.now()}`;
+}
+
+export function isSafeUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:';
+  } catch {
+    return false;
+  }
+}
+
+export function isSafeNavTarget(target: string): boolean {
+  const trimmed = target.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('#')) return trimmed.length >= 2 && trimmed.length <= 80;
+  return isSafeUrl(trimmed);
+}
+
+export function clampString(value: string, maxLength: number): string {
+  return value.trim().slice(0, maxLength);
+}
+
+export function normalizeStringList(items: string[], maxItems: number, maxItemLen: number): string[] {
+  return items
+    .map((item) => item.trim().slice(0, maxItemLen))
+    .filter((item) => item.length > 0)
+    .slice(0, maxItems);
+}
+
+export function splitLines(raw: string): string[] {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+export function splitCommaOrLineList(raw: string): string[] {
+  return raw
+    .split(/[\r\n,]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export function joinLines(items: string[]): string {
+  return items.join('\n');
+}
+
+export function normalizeVisibility(val?: string): VisibilityStatus {
+  return val === 'draft' ? 'draft' : 'public';
+}
+
+export function sanitizeSiteSettings(input: SiteSettings): {
+  valid: boolean;
+  error?: string;
+  payload?: SiteSettings;
+} {
+  if (!isSafeUrl(input.resumePdfUrl) || !isSafeUrl(input.heroPortraitUrl) || !isSafeUrl(input.linkedin) || !isSafeUrl(input.github)) {
+    return { valid: false, error: 'URLs must start with /, http://, or https://' };
+  }
+  if (!input.fullName.trim() || !input.brandName.trim() || !input.role.trim() || !input.email.trim()) {
+    return { valid: false, error: 'Brand name, full name, role, and email are required.' };
+  }
+
+  const payload: SiteSettings = {
+    brandName: clampString(input.brandName, 60),
+    fullName: clampString(input.fullName, 120),
+    role: clampString(input.role, 120),
+    availability: clampString(input.availability, 120),
+    location: clampString(input.location || 'Dhaka, Bangladesh', 160),
+    phone: clampString(input.phone || '+880', 60),
+    email: clampString(input.email, 160),
+    linkedin: clampString(input.linkedin, 300),
+    linkedinHandle: clampString(input.linkedinHandle, 160),
+    github: clampString(input.github, 300),
+    githubHandle: clampString(input.githubHandle, 160),
+    resumePdfUrl: clampString(input.resumePdfUrl, 500),
+    resumeFileName: clampString(input.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf', 200),
+    heroPortraitUrl: clampString(input.heroPortraitUrl, 500),
+    heroGreeting: clampString(input.heroGreeting || "Hi, I'm", 80),
+    heroBio: clampString(input.heroBio || 'DevOps & Cloud Engineer', 1000),
+    heroPrimaryCta: clampString(input.heroPrimaryCta || 'View My Projects', 60),
+    heroSecondaryCta: clampString(input.heroSecondaryCta || 'Contact Me', 60),
+    heroResumeCta: clampString(input.heroResumeCta || 'View Resume', 60),
+    aboutEyebrow: clampString(input.aboutEyebrow || 'About Me', 80),
+    aboutTitle: clampString(input.aboutTitle || 'About', 240),
+    aboutParagraphs: normalizeStringList(input.aboutParagraphs, 15, 2500),
+    aboutGoalTitle: clampString(input.aboutGoalTitle || 'My Goal', 80),
+    aboutGoalText: clampString(input.aboutGoalText || '-', 800),
+    aboutEducationTitle: clampString(input.aboutEducationTitle || 'Education', 80),
+    aboutTrainingTitle: clampString(input.aboutTrainingTitle || 'Training Courses', 80),
+    showEducationSection: input.showEducationSection !== false,
+    showTrainingSection: input.showTrainingSection !== false,
+    experienceEyebrow: clampString(input.experienceEyebrow || 'Work Experience', 80),
+    experienceTitle: clampString(input.experienceTitle || 'Experience', 240),
+    projectsEyebrow: clampString(input.projectsEyebrow || 'Projects', 80),
+    projectsTitle: clampString(input.projectsTitle || 'Projects', 240),
+    projectsAllLabel: clampString(input.projectsAllLabel || 'All', 40),
+    skillsEyebrow: clampString(input.skillsEyebrow || 'Skills', 80),
+    skillsTitle: clampString(input.skillsTitle || 'Skills', 240),
+    skillsSearchPlaceholder: clampString(input.skillsSearchPlaceholder || 'Filter skills...', 120),
+    skillsAllLabel: clampString(input.skillsAllLabel || 'All', 40),
+    blogEyebrow: clampString(input.blogEyebrow || 'Blog Post', 80),
+    blogTitle: clampString(input.blogTitle || 'Engineering Notes', 240),
+    blogSubtitle: clampString(input.blogSubtitle || 'Articles', 600),
+    blogBackLabel: clampString(input.blogBackLabel || 'Back to Portfolio', 60),
+    blogAllLabel: clampString(input.blogAllLabel || 'All', 40),
+    blogReadMoreLabel: clampString(input.blogReadMoreLabel || 'Read Full Article', 60),
+    contactEyebrow: clampString(input.contactEyebrow || 'Get In Touch', 80),
+    contactTitle: clampString(input.contactTitle || 'Contact', 240),
+    contactSubtitle: clampString(input.contactSubtitle || 'Send a message.', 400),
+    contactSubmitLabel: clampString(input.contactSubmitLabel || 'Send Message', 60),
+    footerResumeLabel: clampString(input.footerResumeLabel || 'Download Resume (PDF)', 80),
+    navHomeLabel: clampString(input.navHomeLabel || 'Home', 40),
+    navAboutLabel: clampString(input.navAboutLabel || 'About', 40),
+    navExperienceLabel: clampString(input.navExperienceLabel || 'Experience', 40),
+    navProjectsLabel: clampString(input.navProjectsLabel || 'Projects', 40),
+    navSkillsLabel: clampString(input.navSkillsLabel || 'Skills', 40),
+    navBlogLabel: clampString(input.navBlogLabel || 'Blog Post', 40),
+    navContactLabel: clampString(input.navContactLabel || 'Contact', 40),
+  };
+
+  return { valid: true, payload };
+}
+
+export function sanitizeNavItem(item: NavItem, fallbackOrder = 0) {
+  const safeTarget = isSafeNavTarget(item.target) ? item.target.trim() : '#home';
+  return {
+    label: clampString(item.label || 'Link', 40),
+    target: clampString(safeTarget, 300),
+    variant: item.variant === 'cta' ? ('cta' as const) : ('link' as const),
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sanitizeHeroStat(item: HeroStat, fallbackOrder = 0) {
+  return {
+    value: clampString(item.value || '-', 60),
+    label: clampString(item.label || '-', 120),
+    icon: item.icon,
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sanitizeHeroStackTile(item: HeroStackTile, fallbackOrder = 0) {
+  return {
+    label: clampString(item.label || item.iconKey, 60),
+    iconKey: item.iconKey,
+    targetSkillCategory: clampString(item.targetSkillCategory || 'Cloud & Infrastructure', 120),
+    showLabel: Boolean(item.showLabel),
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sanitizeEducationItem(item: EducationItem, fallbackOrder = 0) {
+  return {
+    degree: clampString(item.degree || 'Degree', 200),
+    institution: clampString(item.institution || 'Institution', 200),
+    period: clampString(item.period || 'Period', 120),
+    detail: clampString(item.detail || '', 600),
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sanitizeTrainingCourse(item: TrainingCourseItem, fallbackOrder = 0) {
+  const safeImg = isSafeUrl(item.certificateImage) ? item.certificateImage : '/certificates/devops-cloud-bongodev.svg';
+  return {
+    title: clampString(item.title || 'Course', 160),
+    provider: clampString(item.provider || 'Provider', 160),
+    certificateImage: clampString(safeImg, 500),
+    certificateFileName: clampString(item.certificateFileName || 'certificate.svg', 200),
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sanitizeExperienceItem(item: ExperienceItem, fallbackOrder = 0) {
+  return {
+    role: clampString(item.role || 'Role', 160),
+    company: clampString(item.company || 'Company', 160),
+    location: clampString(item.location || 'Location', 160),
+    period: clampString(item.period || 'Period', 120),
+    badgeText: clampString(item.badgeText || '', 60),
+    badgeTone: item.badgeTone === 'emerald' ? ('emerald' as const) : ('sky' as const),
+    tags: normalizeStringList(item.tags, 25, 100),
+    highlights: normalizeStringList(item.highlights, 30, 800),
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sanitizeProjectItem(item: ProjectItem, fallbackOrder = 0) {
+  return {
+    title: clampString(item.title || 'Project', 200),
+    category: clampString(item.category || 'Cloud & IaC', 80),
+    summary: clampString(item.summary || 'Summary', 1200),
+    impact: clampString(item.impact || 'Impact', 500),
+    image: clampString(isSafeUrl(item.image || '') ? item.image || '' : '', 500),
+    repoUrl: clampString(isSafeUrl(item.repoUrl || '') ? item.repoUrl || '' : '', 400),
+    stack: normalizeStringList(item.stack, 25, 100),
+    architectureHighlights: normalizeStringList(item.architectureHighlights, 20, 600),
+    deliverables: normalizeStringList(item.deliverables, 20, 400),
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sanitizeSkillCategory(item: SkillCategory, fallbackOrder = 0) {
+  return {
+    title: clampString(item.title || 'Skills', 160),
+    group: clampString(item.group || 'Cloud & IaC', 80),
+    skills: normalizeStringList(item.skills, 40, 120),
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sanitizeBlogPost(item: BlogPost, fallbackOrder = 0) {
+  const safeMediaUrl = isSafeUrl(item.mediaUrl || '') ? clampString(item.mediaUrl || '', 500) : '';
+  const mediaType =
+    !safeMediaUrl || item.mediaType === 'none'
+      ? ('none' as const)
+      : item.mediaType === 'video'
+        ? ('video' as const)
+        : ('image' as const);
+
+  return {
+    title: clampString(item.title || 'Untitled Note', 240),
+    category: clampString(item.category || 'Cloud & IaC', 80),
+    date: clampString(item.date || '2026', 60),
+    readTime: clampString(item.readTime || '3 min read', 40),
+    excerpt: clampString(item.excerpt || 'Summary', 1500),
+    mediaUrl: safeMediaUrl,
+    mediaType,
+    views: typeof item.views === 'number' && Number.isFinite(item.views) ? Math.max(0, Math.floor(item.views)) : 0,
+    likes: typeof item.likes === 'number' && Number.isFinite(item.likes) ? Math.max(0, Math.floor(item.likes)) : 0,
+    keyTakeaways: normalizeStringList(item.keyTakeaways || [], 20, 500),
+    content: normalizeStringList(item.content || [], 40, 3000),
+    order: typeof item.order === 'number' ? item.order : fallbackOrder,
+    visibility: normalizeVisibility(item.visibility),
+  };
+}
+
+export function sortByOrder<T extends { order?: number }>(items: T[]): T[] {
+  return [...items].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+}
+
+export function filterPublicItems<T extends { visibility?: VisibilityStatus }>(items: T[]): T[] {
+  return items.filter((item) => item.visibility !== 'draft');
+}
+
+export interface BlogAnalyticsSummary {
+  totalPosts: number;
+  publishedPosts: number;
+  draftPosts: number;
+  totalViews: number;
+  totalLikes: number;
+  mediaPosts: number;
+}
+
+export function computeBlogAnalytics(posts: BlogPost[]): BlogAnalyticsSummary {
+  return posts.reduce<BlogAnalyticsSummary>(
+    (acc, post) => {
+      acc.totalPosts += 1;
+      if (post.visibility === 'draft') {
+        acc.draftPosts += 1;
+      } else {
+        acc.publishedPosts += 1;
+      }
+      acc.totalViews += Math.max(0, post.views || 0);
+      acc.totalLikes += Math.max(0, post.likes || 0);
+      if (post.mediaType !== 'none' && post.mediaUrl) {
+        acc.mediaPosts += 1;
+      }
+      return acc;
+    },
+    {
+      totalPosts: 0,
+      publishedPosts: 0,
+      draftPosts: 0,
+      totalViews: 0,
+      totalLikes: 0,
+      mediaPosts: 0,
+    },
+  );
+}
+
+export type UploadKind = 'resume' | 'certificate' | 'blog';
+
+const ALLOWED_UPLOAD_MIMES: Record<UploadKind, string[]> = {
+  resume: ['application/pdf'],
+  certificate: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml', 'application/pdf'],
+  blog: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'],
+};
+
+export function validateUploadFile(
+  file: { name: string; type: string; size: number },
+  kind: UploadKind,
+): { valid: boolean; error?: string } {
+  if (!file || file.size <= 0) {
+    return { valid: false, error: 'Selected file is empty.' };
+  }
+  const maxBytes = kind === 'blog' ? 30 * 1024 * 1024 : 15 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    return {
+      valid: false,
+      error: `File exceeds the ${kind === 'blog' ? '30 MB' : '15 MB'} upload limit.`,
+    };
+  }
+  const normalizedType = file.type.toLowerCase().trim();
+  if (!ALLOWED_UPLOAD_MIMES[kind].includes(normalizedType)) {
+    return {
+      valid: false,
+      error: `Unsupported file type (${normalizedType || 'unknown'}).`,
+    };
+  }
+  return { valid: true };
+}

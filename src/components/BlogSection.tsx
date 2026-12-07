@@ -1,0 +1,442 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  Eye,
+  FileText,
+  ThumbsUp,
+  X,
+} from 'lucide-react';
+import { BlogPost } from '../data/resumeData';
+import { usePortfolio } from '../context/PortfolioContext';
+import {
+  incrementBlogPostView,
+  toggleBlogPostLike,
+} from '../services/portfolioService';
+
+interface BlogSectionProps {
+  onBackToPortfolio: () => void;
+}
+
+const LIKED_STORAGE_KEY = 'portfolio_liked_posts_v1';
+const VIEWED_SESSION_KEY = 'portfolio_viewed_posts_v1';
+
+function readStorageIdList(storage: Storage, key: string): string[] {
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStorageIdList(storage: Storage, key: string, ids: string[]) {
+  try {
+    storage.setItem(key, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
+  const { publicContent } = usePortfolio();
+  const { settings, blogPosts } = publicContent;
+  const allLabel = settings.blogAllLabel || 'All';
+
+  const [activePost, setActivePost] = useState<BlogPost | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>(allLabel);
+  const [likedIds, setLikedIds] = useState<string[]>(() =>
+    typeof window !== 'undefined' ? readStorageIdList(window.localStorage, LIKED_STORAGE_KEY) : [],
+  );
+  const [likeOffsets, setLikeOffsets] = useState<Record<string, number>>({});
+  const [viewOffsets, setViewOffsets] = useState<Record<string, number>>({});
+  const recordedViewsRef = useRef<Set<string>>(new Set());
+
+  const categories = useMemo(
+    () => [allLabel, ...Array.from(new Set(blogPosts.map((p) => p.category).filter(Boolean)))],
+    [allLabel, blogPosts],
+  );
+
+  useEffect(() => {
+    if (!categories.includes(selectedCategory)) {
+      setSelectedCategory(allLabel);
+    }
+  }, [categories, selectedCategory, allLabel]);
+
+  const visiblePosts =
+    selectedCategory === allLabel
+      ? blogPosts
+      : blogPosts.filter((p) => p.category === selectedCategory);
+
+  // Record 1 view per post per browser session when rendered in the feed
+  useEffect(() => {
+    if (typeof window === 'undefined' || visiblePosts.length === 0) return;
+    const alreadyViewed = readStorageIdList(window.sessionStorage, VIEWED_SESSION_KEY);
+    const newlyViewed: string[] = [];
+
+    visiblePosts.forEach((post) => {
+      if (recordedViewsRef.current.has(post.id) || alreadyViewed.includes(post.id)) {
+        return;
+      }
+      recordedViewsRef.current.add(post.id);
+      newlyViewed.push(post.id);
+      void incrementBlogPostView(post.id);
+    });
+
+    if (newlyViewed.length > 0) {
+      writeStorageIdList(window.sessionStorage, VIEWED_SESSION_KEY, [
+        ...alreadyViewed,
+        ...newlyViewed,
+      ]);
+      setViewOffsets((prev) => {
+        const next = { ...prev };
+        newlyViewed.forEach((id) => {
+          next[id] = (next[id] || 0) + 1;
+        });
+        return next;
+      });
+    }
+  }, [visiblePosts]);
+
+  useEffect(() => {
+    if (!activePost) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActivePost(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activePost]);
+
+  const handleToggleLike = (postId: string) => {
+    const currentlyLiked = likedIds.includes(postId);
+    const delta: 1 | -1 = currentlyLiked ? -1 : 1;
+    const nextLiked = currentlyLiked
+      ? likedIds.filter((id) => id !== postId)
+      : [...likedIds, postId];
+
+    setLikedIds(nextLiked);
+    if (typeof window !== 'undefined') {
+      writeStorageIdList(window.localStorage, LIKED_STORAGE_KEY, nextLiked);
+    }
+    setLikeOffsets((prev) => ({
+      ...prev,
+      [postId]: (prev[postId] || 0) + delta,
+    }));
+    void toggleBlogPostLike(postId, delta);
+  };
+
+  const getViews = (post: BlogPost) => Math.max(0, (post.views || 0) + (viewOffsets[post.id] || 0));
+  const getLikes = (post: BlogPost) => Math.max(0, (post.likes || 0) + (likeOffsets[post.id] || 0));
+
+  return (
+    <section
+      id="blog"
+      data-testid="blog-independent-page"
+      className="min-h-[82vh] bg-[#071133] py-12 sm:py-16"
+    >
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+        {/* Header & Filter Bar */}
+        <div className="border-b border-white/10 pb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onBackToPortfolio}
+              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-400/50 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+              <span>{settings.blogBackLabel}</span>
+            </button>
+
+            <div
+              role="group"
+              aria-label="Filter blog posts by topic"
+              className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b1947]/80 p-1.5"
+            >
+              {categories.map((cat) => {
+                const active = selectedCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat)}
+                    aria-pressed={active}
+                    className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-sky-500 text-white'
+                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-6">
+            <p className="text-sm font-semibold tracking-wide text-sky-400">
+              {settings.blogEyebrow}
+            </p>
+            <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-white sm:text-4xl text-balance">
+              {settings.blogTitle}
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300 sm:text-base">
+              {settings.blogSubtitle}
+            </p>
+          </div>
+        </div>
+
+        {/* Facebook-Style Feed Stream */}
+        {visiblePosts.length === 0 ? (
+          <div className="mt-8 rounded-2xl border border-white/10 bg-[#0b1947]/70 p-10 text-center text-sm text-slate-400">
+            No posts published in this category yet.
+          </div>
+        ) : (
+          <div className="mt-8 space-y-6">
+            {visiblePosts.map((post) => {
+              const isLiked = likedIds.includes(post.id);
+              const viewCount = getViews(post);
+              const likeCount = getLikes(post);
+              const hasExtendedNotes = post.content.length > 0 || post.keyTakeaways.length > 0;
+
+              return (
+                <article
+                  key={post.id}
+                  data-testid="blog-feed-card"
+                  className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1947]/90 shadow-lg"
+                >
+                  {/* Author Header */}
+                  <div className="flex items-start justify-between gap-3 px-5 pt-5">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={settings.heroPortraitUrl}
+                        alt={settings.fullName}
+                        referrerPolicy="no-referrer"
+                        className="h-11 w-11 shrink-0 rounded-full border border-sky-400/40 bg-[#071133] object-cover object-top"
+                      />
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-white">
+                            {settings.fullName}
+                          </span>
+                          <span className="rounded-md border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-300">
+                            {post.category}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-xs text-slate-400">
+                          {post.date}
+                          {post.readTime ? ` · ${post.readTime}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Short Title & Description */}
+                  <div className="px-5 pt-4 pb-4">
+                    <h2 className="text-lg font-bold leading-snug text-white sm:text-xl">
+                      {post.title}
+                    </h2>
+                    <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-200 sm:text-[15px]">
+                      {post.excerpt}
+                    </p>
+                  </div>
+
+                  {/* Attached Image or Video (Full-Bleed Feed Media) */}
+                  {post.mediaUrl && post.mediaType === 'image' && (
+                    <div className="border-y border-white/10 bg-[#050d28]">
+                      <img
+                        src={post.mediaUrl}
+                        alt={post.title}
+                        referrerPolicy="no-referrer"
+                        onClick={() => hasExtendedNotes && setActivePost(post)}
+                        className={`max-h-[520px] w-full object-cover ${
+                          hasExtendedNotes ? 'cursor-pointer' : ''
+                        }`}
+                      />
+                    </div>
+                  )}
+
+                  {post.mediaUrl && post.mediaType === 'video' && (
+                    <div className="border-y border-white/10 bg-black">
+                      <video
+                        src={post.mediaUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="max-h-[520px] w-full"
+                      />
+                    </div>
+                  )}
+
+                  {/* Views & Likes Counts Summary */}
+                  <div className="flex items-center justify-between px-5 py-2.5 text-xs text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <ThumbsUp className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                      <span>
+                        {likeCount} {likeCount === 1 ? 'Like' : 'Likes'}
+                      </span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                      <Eye className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      <span>
+                        {viewCount} {viewCount === 1 ? 'View' : 'Views'}
+                      </span>
+                    </span>
+                  </div>
+
+                  {/* Interactive Footer Actions */}
+                  <div className="grid grid-cols-2 border-t border-white/10 divide-x divide-white/10">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleLike(post.id)}
+                      aria-pressed={isLiked}
+                      className={`flex items-center justify-center gap-2 py-3 text-xs font-semibold transition-colors cursor-pointer sm:text-sm ${
+                        isLiked
+                          ? 'bg-sky-500/15 text-sky-300'
+                          : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      }`}
+                    >
+                      <ThumbsUp
+                        className={`h-4 w-4 ${isLiked ? 'fill-sky-400 text-sky-400' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{isLiked ? 'Liked' : 'Like'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActivePost(post)}
+                      className="flex items-center justify-center gap-2 py-3 text-xs font-semibold text-slate-300 transition-colors hover:bg-white/5 hover:text-white cursor-pointer sm:text-sm"
+                    >
+                      <FileText className="h-4 w-4 text-sky-300" aria-hidden="true" />
+                      <span>{settings.blogReadMoreLabel || 'Read Full Note'}</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Full Post Reader Modal */}
+      {activePost && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="blog-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setActivePost(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/15 bg-[#0b1947] p-6 shadow-2xl sm:p-8"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-400">
+                  <span className="text-sky-300">{activePost.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{activePost.date}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{getViews(activePost)} views</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{getLikes(activePost)} likes</span>
+                </div>
+                <h3
+                  id="blog-modal-title"
+                  className="mt-2 text-xl font-bold text-white sm:text-2xl"
+                >
+                  {activePost.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePost(null)}
+                aria-label="Close post reader"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            {activePost.mediaUrl && activePost.mediaType === 'image' && (
+              <div className="mt-5 overflow-hidden rounded-xl border border-white/10 bg-[#071133]">
+                <img
+                  src={activePost.mediaUrl}
+                  alt={activePost.title}
+                  referrerPolicy="no-referrer"
+                  className="max-h-[380px] w-full object-contain"
+                />
+              </div>
+            )}
+
+            {activePost.mediaUrl && activePost.mediaType === 'video' && (
+              <div className="mt-5 overflow-hidden rounded-xl border border-white/10 bg-black">
+                <video
+                  src={activePost.mediaUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="max-h-[380px] w-full"
+                />
+              </div>
+            )}
+
+            <p className="mt-5 whitespace-pre-line text-sm font-medium leading-relaxed text-white sm:text-base">
+              {activePost.excerpt}
+            </p>
+
+            {activePost.content.length > 0 && (
+              <div className="mt-4 space-y-3 text-sm leading-relaxed text-slate-300 sm:text-base">
+                {activePost.content.map((paragraph, idx) => (
+                  <p key={idx}>{paragraph}</p>
+                ))}
+              </div>
+            )}
+
+            {activePost.keyTakeaways.length > 0 && (
+              <div className="mt-6 rounded-xl border border-sky-400/20 bg-sky-950/35 p-4">
+                <h4 className="flex items-center gap-2 text-sm font-bold text-sky-300">
+                  <BookOpen className="h-4 w-4" aria-hidden="true" />
+                  Key Takeaways
+                </h4>
+                <ul className="mt-2.5 space-y-1.5 text-sm text-slate-200">
+                  {activePost.keyTakeaways.map((point) => (
+                    <li key={point}>· {point}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
+              <button
+                type="button"
+                onClick={() => handleToggleLike(activePost.id)}
+                className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  likedIds.includes(activePost.id)
+                    ? 'border-sky-400/40 bg-sky-500/20 text-sky-200'
+                    : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {likedIds.includes(activePost.id) ? 'Liked' : 'Like'} ({getLikes(activePost)})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePost(null)}
+                className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 transition-colors cursor-pointer"
+              >
+                Close Post
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
