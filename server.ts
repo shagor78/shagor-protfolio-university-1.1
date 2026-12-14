@@ -105,7 +105,10 @@ async function startServer() {
     '/uploads',
     (req, res, next) => {
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      if (req.path.toLowerCase().endsWith('.svg')) {
+      const lowerPath = req.path.toLowerCase();
+      if (lowerPath.endsWith('.pdf')) {
+        res.setHeader('Content-Disposition', 'inline');
+      } else if (lowerPath.endsWith('.svg')) {
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
       }
       next();
@@ -317,7 +320,46 @@ async function startServer() {
           ? kindRaw
           : 'general';
 
-        const contentTypeHeader = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const rawNameHeader = typeof req.headers['x-file-name'] === 'string' ? req.headers['x-file-name'] : '';
+        const decodedOriginalName = (() => {
+          try {
+            return decodeURIComponent(rawNameHeader);
+          } catch {
+            return rawNameHeader;
+          }
+        })();
+
+        const rawContentType = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        const mimeAliases: Record<string, string> = {
+          'application/x-pdf': 'application/pdf',
+          'application/acrobat': 'application/pdf',
+          'image/pjpeg': 'image/jpeg',
+          'image/x-png': 'image/png',
+        };
+        const extMimeMap: Record<string, string> = {
+          '.pdf': 'application/pdf',
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.webp': 'image/webp',
+          '.svg': 'image/svg+xml',
+          '.gif': 'image/gif',
+          '.mp4': 'video/mp4',
+          '.webm': 'video/webm',
+          '.mov': 'video/quicktime',
+        };
+        let contentTypeHeader = mimeAliases[rawContentType] || rawContentType;
+        if (
+          !contentTypeHeader ||
+          contentTypeHeader === 'application/octet-stream' ||
+          contentTypeHeader === 'binary/octet-stream'
+        ) {
+          const extFromName = path.extname(decodedOriginalName).toLowerCase();
+          if (extMimeMap[extFromName]) {
+            contentTypeHeader = extMimeMap[extFromName];
+          }
+        }
+
         const allowedMimes = ALLOWED_KINDS[kind];
         if (!allowedMimes.includes(contentTypeHeader)) {
           res.status(400).json({
@@ -343,7 +385,6 @@ async function startServer() {
         const destPath = path.join(UPLOADS_DIR, storedName);
         fs.writeFileSync(destPath, bodyBuffer);
 
-        const rawNameHeader = typeof req.headers['x-file-name'] === 'string' ? req.headers['x-file-name'] : '';
         const cleanFileName = sanitizeOriginalFilename(rawNameHeader || storedName, ext);
 
         res.status(201).json({

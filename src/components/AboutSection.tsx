@@ -1,31 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { Award, Download, Eye, FileText, GraduationCap, Target, X } from 'lucide-react';
-import { TrainingCourseItem } from '../data/resumeData';
+import React from 'react';
+import { Award, Eye, GraduationCap, Target } from 'lucide-react';
 import { usePortfolio } from '../context/PortfolioContext';
-
-function isPdfAsset(url: string, fileName?: string): boolean {
-  const cleanUrl = url.trim().toLowerCase().split('?')[0];
-  const cleanFile = (fileName || '').trim().toLowerCase();
-  return cleanUrl.endsWith('.pdf') || cleanFile.endsWith('.pdf');
-}
 
 export function AboutSection() {
   const { publicContent } = usePortfolio();
   const { settings, educationItems, trainingCourses } = publicContent;
-  const [selectedCourse, setSelectedCourse] = useState<TrainingCourseItem | null>(null);
 
   const showEducation = settings.showEducationSection !== false && educationItems.length > 0;
   const showTraining = settings.showTrainingSection !== false && trainingCourses.length > 0;
   const showRightCard = showEducation || showTraining;
-
-  useEffect(() => {
-    if (!selectedCourse) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedCourse(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedCourse]);
 
   return (
     <section
@@ -132,14 +115,22 @@ export function AboutSection() {
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => setSelectedCourse(course)}
-                            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition-colors hover:border-sky-300/60 hover:bg-sky-500/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
-                          >
-                            <Eye className="h-3 w-3 text-sky-300" aria-hidden="true" />
-                            <span>View Certificate</span>
-                          </button>
+                          {course.certificateImage ? (
+                            <a
+                              href={course.certificateImage}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`View ${course.title} certificate in a new tab`}
+                              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition-colors hover:border-sky-300/60 hover:bg-sky-500/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                            >
+                              <Eye className="h-3 w-3 text-sky-300" aria-hidden="true" />
+                              <span>View Certificate</span>
+                            </a>
+                          ) : (
+                            <span className="inline-flex shrink-0 items-center rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-400">
+                              No File
+                            </span>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -150,98 +141,6 @@ export function AboutSection() {
           )}
         </div>
       </div>
-
-      {/* Certificate Viewer & Direct Click-to-Download Modal */}
-      {selectedCourse && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="certificate-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          onClick={() => setSelectedCourse(null)}
-        >
-          <div
-            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0b1947] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
-              <div>
-                <h3
-                  id="certificate-modal-title"
-                  className="text-base font-bold text-white sm:text-lg"
-                >
-                  {selectedCourse.title}
-                </h3>
-                <p className="text-xs font-medium text-sky-300">
-                  Issued by {selectedCourse.provider}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2.5">
-                <a
-                  href={selectedCourse.certificateImage}
-                  download={selectedCourse.certificateFileName}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-400"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Download</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCourse(null)}
-                  aria-label="Close certificate viewer"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/5 text-slate-200 transition-colors hover:bg-white/15 hover:text-white cursor-pointer"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div className="overflow-y-auto p-5 sm:p-6">
-              {isPdfAsset(selectedCourse.certificateImage, selectedCourse.certificateFileName) ? (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[#071133] px-4 py-2.5 text-xs text-slate-300">
-                    <span className="inline-flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-sky-400" aria-hidden="true" />
-                      <span>{selectedCourse.certificateFileName || 'Certificate PDF'}</span>
-                    </span>
-                    <a
-                      href={selectedCourse.certificateImage}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-semibold text-sky-300 hover:text-white"
-                    >
-                      Open in New Tab
-                    </a>
-                  </div>
-                  <iframe
-                    src={selectedCourse.certificateImage}
-                    title={`${selectedCourse.title} certificate PDF`}
-                    className="h-[66vh] w-full rounded-xl border border-white/15 bg-[#071133]"
-                  />
-                </div>
-              ) : (
-                <a
-                  href={selectedCourse.certificateImage}
-                  download={selectedCourse.certificateFileName}
-                  aria-label={`Download ${selectedCourse.title} certificate image`}
-                  className="group relative block overflow-hidden rounded-xl border border-white/15 bg-[#071133] transition-all hover:border-sky-400/60"
-                >
-                  <img
-                    src={selectedCourse.certificateImage}
-                    alt={`${selectedCourse.title} certificate from ${selectedCourse.provider}`}
-                    className="w-full object-contain"
-                  />
-                  <span className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-full border border-sky-300/40 bg-[#071133]/90 px-3 py-1.5 text-xs font-semibold text-sky-200 opacity-90 shadow-lg backdrop-blur-sm transition-opacity group-hover:opacity-100">
-                    <Download className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-                    <span>Click image to download</span>
-                  </span>
-                </a>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 }

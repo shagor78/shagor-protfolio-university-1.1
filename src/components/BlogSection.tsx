@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -13,6 +13,7 @@ import {
   incrementBlogPostView,
   toggleBlogPostLike,
 } from '../services/portfolioService';
+import blogHeroPortrait from '../assets/images/blog_hero_portrait_1797272530445.jpg';
 
 interface BlogSectionProps {
   onBackToPortfolio: () => void;
@@ -43,10 +44,8 @@ function writeStorageIdList(storage: Storage, key: string, ids: string[]) {
 export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
   const { publicContent } = usePortfolio();
   const { settings, blogPosts } = publicContent;
-  const allLabel = settings.blogAllLabel || 'All';
 
   const [activePost, setActivePost] = useState<BlogPost | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<string>(allLabel);
   const [likedIds, setLikedIds] = useState<string[]>(() =>
     typeof window !== 'undefined' ? readStorageIdList(window.localStorage, LIKED_STORAGE_KEY) : [],
   );
@@ -54,21 +53,7 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
   const [viewOffsets, setViewOffsets] = useState<Record<string, number>>({});
   const recordedViewsRef = useRef<Set<string>>(new Set());
 
-  const categories = useMemo(
-    () => [allLabel, ...Array.from(new Set(blogPosts.map((p) => p.category).filter(Boolean)))],
-    [allLabel, blogPosts],
-  );
-
-  useEffect(() => {
-    if (!categories.includes(selectedCategory)) {
-      setSelectedCategory(allLabel);
-    }
-  }, [categories, selectedCategory, allLabel]);
-
-  const visiblePosts =
-    selectedCategory === allLabel
-      ? blogPosts
-      : blogPosts.filter((p) => p.category === selectedCategory);
+  const visiblePosts = blogPosts;
 
   // Record 1 view per post per browser session when rendered in the feed
   useEffect(() => {
@@ -134,64 +119,69 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
     <section
       id="blog"
       data-testid="blog-independent-page"
-      className="min-h-[82vh] bg-[#071133] py-12 sm:py-16"
+      className="min-h-[82vh] bg-[#071133] py-8 sm:py-12"
     >
       <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-        {/* Header & Filter Bar */}
-        <div className="border-b border-white/10 pb-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={onBackToPortfolio}
-              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-sky-400/50 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-              <span>{settings.blogBackLabel}</span>
-            </button>
-
-            <div
-              role="group"
-              aria-label="Filter blog posts by topic"
-              className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b1947]/80 p-1.5"
-            >
-              {categories.map((cat) => {
-                const active = selectedCategory === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setSelectedCategory(cat)}
-                    aria-pressed={active}
-                    className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-sky-500 text-white'
-                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                );
-              })}
-            </div>
+        {/* Blog Home Hero Banner */}
+        <div
+          data-testid="blog-hero-banner"
+          className="blog-hero-banner relative overflow-hidden rounded-2xl border border-white/15 bg-[#061822] shadow-2xl"
+        >
+          {/* Mobile Portrait Header (< sm) */}
+          <div className="relative aspect-[16/10] w-full overflow-hidden sm:hidden">
+            <img
+              src={blogHeroPortrait}
+              alt={`${settings.fullName} — ${settings.blogTitle}`}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover object-[74%_18%]"
+            />
+            <div className="blog-hero-mobile-fade absolute inset-0" aria-hidden="true" />
           </div>
 
-          <div className="mt-6">
-            <p className="text-sm font-semibold tracking-wide text-sky-400">
-              {settings.blogEyebrow}
-            </p>
-            <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-white sm:text-4xl text-balance">
-              {settings.blogTitle}
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-300 sm:text-base">
-              {settings.blogSubtitle}
-            </p>
+          {/* Desktop / Tablet Full-Bleed Portrait Backdrop (>= sm) */}
+          <img
+            src={blogHeroPortrait}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="pointer-events-none absolute inset-0 hidden h-full w-full object-cover object-[76%_18%] sm:block"
+          />
+          <div
+            className="blog-hero-scrim pointer-events-none absolute inset-0 hidden sm:block"
+            aria-hidden="true"
+          />
+
+          {/* Editorial Overlay Copy & Back Navigation */}
+          <div className="blog-hero-content relative z-10 flex flex-col justify-between px-5 pb-6 pt-3 sm:min-h-[370px] sm:p-8 lg:min-h-[420px] lg:p-10">
+            <div>
+              <button
+                type="button"
+                onClick={onBackToPortfolio}
+                className="blog-hero-back-btn inline-flex items-center gap-2 rounded-full border border-white/25 bg-black/30 px-4 py-2 text-xs font-semibold backdrop-blur-md transition-colors hover:border-sky-300/70 hover:bg-black/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                <span>{settings.blogBackLabel}</span>
+              </button>
+            </div>
+
+            <div className="mt-4 max-w-[400px] sm:mt-10 lg:max-w-[425px]">
+              <p className="blog-hero-eyebrow text-xs font-semibold tracking-wide sm:text-sm">
+                {settings.blogEyebrow}
+              </p>
+              <h1 className="blog-hero-title mt-1.5 text-2xl font-bold tracking-tight sm:text-3xl lg:text-[2.1rem] lg:leading-[1.18] text-balance">
+                {settings.blogTitle}
+              </h1>
+              <p className="blog-hero-subtitle mt-2.5 text-sm leading-relaxed sm:text-[15px]">
+                {settings.blogSubtitle}
+              </p>
+            </div>
           </div>
         </div>
 
         {/* Facebook-Style Feed Stream */}
         {visiblePosts.length === 0 ? (
           <div className="mt-8 rounded-2xl border border-white/10 bg-[#0b1947]/70 p-10 text-center text-sm text-slate-400">
-            No posts published in this category yet.
+            No blog posts published yet.
           </div>
         ) : (
           <div className="mt-8 space-y-6">

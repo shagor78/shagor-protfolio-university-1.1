@@ -97,111 +97,109 @@ export function ContactSection() {
           </p>
         </div>
 
-        <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        <div className="mt-10 grid grid-cols-1 items-stretch gap-8 lg:grid-cols-2">
           {/* Direct Contact Details */}
-          <div className="space-y-4 lg:col-span-5">
-            <div className="rounded-2xl border border-white/10 bg-[#0b1947]/85 p-6">
-              <div className="space-y-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3.5">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 border border-sky-400/25">
-                      <Mail className="h-5 w-5 text-sky-400" aria-hidden="true" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-medium text-slate-400">Email</div>
-                      <a
-                        href={`mailto:${settings.email}`}
-                        className="mt-0.5 block text-sm font-semibold text-white hover:text-sky-300"
-                      >
-                        {settings.email}
-                      </a>
-                    </div>
+          <div className="flex h-full flex-col justify-between rounded-2xl border border-white/10 bg-[#0b1947]/85 p-6 sm:p-8">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#071133]/75 px-4 py-3.5">
+                <div className="flex min-w-0 items-center gap-3.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-500/15">
+                    <Mail className="h-5 w-5 text-sky-400" aria-hidden="true" />
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyEmail}
-                    aria-label="Copy email address"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/15 cursor-pointer"
-                  >
-                    {copiedEmail ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 border border-indigo-400/25">
-                    <Phone className="h-5 w-5 text-indigo-300" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-medium text-slate-400">Phone</div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-slate-400">Email</div>
                     <a
-                      href={`tel:${settings.phone}`}
-                      className="mt-0.5 block text-sm font-semibold text-white tabular-nums hover:text-sky-300"
+                      href={`mailto:${settings.email}`}
+                      className="mt-0.5 block truncate text-sm font-semibold text-white hover:text-sky-300"
                     >
-                      {settings.phone}
+                      {settings.email}
                     </a>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={handleCopyEmail}
+                  aria-label="Copy email address"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/15 cursor-pointer"
+                >
+                  {copiedEmail ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </button>
+              </div>
 
-                <div className="flex items-start gap-3.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 border border-violet-400/25">
-                    <MapPin className="h-5 w-5 text-violet-300" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <div className="text-xs font-medium text-slate-400">Location</div>
-                    <div className="mt-0.5 text-sm font-semibold text-white">
-                      {settings.location}
-                    </div>
-                  </div>
+              <div className="flex items-center gap-3.5 rounded-xl border border-white/10 bg-[#071133]/75 px-4 py-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-400/25 bg-indigo-500/15">
+                  <Phone className="h-5 w-5 text-indigo-300" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-400">Phone</div>
+                  <a
+                    href={`tel:${settings.phone}`}
+                    className="mt-0.5 block text-sm font-semibold text-white tabular-nums hover:text-sky-300"
+                  >
+                    {settings.phone}
+                  </a>
                 </div>
               </div>
 
-              <div className="mt-6 border-t border-white/10 pt-5 flex flex-wrap gap-3">
-                {settings.linkedin && (
-                  <a
-                    href={settings.linkedin}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/50 hover:bg-white/10"
-                  >
-                    <span>LinkedIn</span>
-                    <ExternalLink className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-                  </a>
-                )}
-                {settings.github && (
-                  <a
-                    href={settings.github}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/50 hover:bg-white/10"
-                  >
-                    <span>GitHub</span>
-                    <ExternalLink className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-                  </a>
-                )}
+              <div className="flex items-center gap-3.5 rounded-xl border border-white/10 bg-[#071133]/75 px-4 py-3.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-violet-400/25 bg-violet-500/15">
+                  <MapPin className="h-5 w-5 text-violet-300" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-400">Location</div>
+                  <div className="mt-0.5 text-sm font-semibold text-white">
+                    {settings.location}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-white/10 pt-6">
+              {settings.linkedin && (
                 <a
-                  href={settings.resumePdfUrl}
-                  download={settings.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf'}
+                  href={settings.linkedin}
+                  target="_blank"
+                  rel="noreferrer"
                   className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/50 hover:bg-white/10"
                 >
-                  <span>Download CV</span>
-                  <Download className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                  <span>LinkedIn</span>
+                  <ExternalLink className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
                 </a>
-              </div>
+              )}
+              {settings.github && (
+                <a
+                  href={settings.github}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/50 hover:bg-white/10"
+                >
+                  <span>GitHub</span>
+                  <ExternalLink className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                </a>
+              )}
+              <a
+                href={settings.resumePdfUrl}
+                download={settings.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf'}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/50 hover:bg-white/10"
+              >
+                <span>Download CV</span>
+                <Download className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+              </a>
             </div>
           </div>
 
           {/* Interactive Contact Form */}
-          <div className="rounded-2xl border border-white/10 bg-[#0b1947]/85 p-6 sm:p-8 lg:col-span-7">
+          <div className="flex h-full flex-col justify-center rounded-2xl border border-white/10 bg-[#0b1947]/85 p-6 sm:p-8">
             {submittedData ? (
               <div
                 data-testid="contact-success"

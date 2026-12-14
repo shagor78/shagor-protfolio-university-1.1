@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
@@ -41,6 +42,7 @@ import {
   splitLines,
 } from '../../utils/cmsValidation';
 import { MediaUploadField } from './MediaUploadField';
+import { PdfCanvasViewer } from '../PdfCanvasViewer';
 
 interface EditorActionRowProps {
   id: string;
@@ -576,26 +578,52 @@ export function TrainingCoursesEditor({
 }) {
   const [editing, setEditing] = useState<TrainingCourseItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const startNew = () =>
+  const isPdfCourse = (url: string, fileName?: string) => {
+    const cleanUrl = url.trim().toLowerCase().split('?')[0];
+    const cleanFile = (fileName || '').trim().toLowerCase();
+    return cleanUrl.endsWith('.pdf') || cleanFile.endsWith('.pdf');
+  };
+
+  const startNew = () => {
+    setStatus(null);
     setEditing({
       id: `course-${Date.now()}`,
       title: '',
       provider: '',
-      certificateImage: '/certificates/devops-cloud-bongodev.svg',
-      certificateFileName: 'certificate.svg',
+      certificateImage: '',
+      certificateFileName: '',
       order: items.length,
       visibility: 'public',
     });
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing || !editing.title.trim()) return;
+    if (!editing) return;
+    if (!editing.title.trim()) {
+      setStatus({ type: 'err', text: 'Please enter a course title before saving.' });
+      return;
+    }
     setSaving(true);
+    setStatus(null);
     try {
-      await saveTrainingCourse(editing);
+      await saveTrainingCourse({
+        ...editing,
+        title: editing.title.trim(),
+        provider: editing.provider.trim() || 'Provider',
+        certificateImage: editing.certificateImage.trim(),
+        certificateFileName: editing.certificateFileName.trim(),
+      });
       await onSaved();
       setEditing(null);
+      setStatus({ type: 'ok', text: 'Training course and certificate saved.' });
+    } catch (err) {
+      setStatus({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save training course.',
+      });
     } finally {
       setSaving(false);
     }
@@ -616,16 +644,18 @@ export function TrainingCoursesEditor({
         </button>
       </div>
 
+      <StatusAlert message={status} />
+
       {editing && (
         <form onSubmit={handleSave} className="rounded-xl border border-sky-400/35 bg-[#071133] p-5 space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label htmlFor="crs-title" className="block text-xs font-semibold text-slate-300">Course Title</label>
-              <input id="crs-title" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
+              <input id="crs-title" value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder="e.g. System Security" className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
             </div>
             <div>
               <label htmlFor="crs-prov" className="block text-xs font-semibold text-slate-300">Institute / Provider</label>
-              <input id="crs-prov" value={editing.provider} onChange={(e) => setEditing({ ...editing, provider: e.target.value })} className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
+              <input id="crs-prov" value={editing.provider} onChange={(e) => setEditing({ ...editing, provider: e.target.value })} placeholder="e.g. Cisco Networking Academy" className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
             </div>
             <div>
               <label htmlFor="crs-ord" className="block text-xs font-semibold text-slate-300">Order</label>
@@ -638,27 +668,48 @@ export function TrainingCoursesEditor({
             label="Certificate File (Image or PDF)"
             helperText="Accepted: PNG, JPG, WEBP, SVG, or PDF up to 15 MB"
             kind="certificate"
-            accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf,.png,.jpg,.jpeg,.webp,.svg"
             value={editing.certificateImage}
             fileName={editing.certificateFileName}
-            onUploaded={({ url, fileName }) => {
-              setEditing({
+            onUploaded={async ({ url, fileName }) => {
+              const updated: TrainingCourseItem = {
                 ...editing,
                 certificateImage: url,
                 certificateFileName: fileName,
-              });
+              };
+              setEditing(updated);
+              const existsInList = items.some((item) => item.id === updated.id);
+              if (existsInList && updated.title.trim()) {
+                setSaving(true);
+                setStatus(null);
+                try {
+                  await saveTrainingCourse(updated);
+                  await onSaved();
+                  setStatus({ type: 'ok', text: `Certificate "${fileName}" uploaded and saved.` });
+                } catch (err) {
+                  setStatus({
+                    type: 'err',
+                    text: err instanceof Error ? err.message : 'Uploaded, but saving failed. Click Save Course to retry.',
+                  });
+                } finally {
+                  setSaving(false);
+                }
+              } else {
+                setStatus({ type: 'ok', text: `Certificate "${fileName}" uploaded — click Save Course to publish.` });
+              }
             }}
             onUrlChange={(url) => setEditing({ ...editing, certificateImage: url })}
+            onClear={() => setEditing({ ...editing, certificateImage: '', certificateFileName: '' })}
           />
 
           <div>
-            <label htmlFor="crs-file" className="block text-xs font-semibold text-slate-300">Download Filename</label>
-            <input id="crs-file" value={editing.certificateFileName} onChange={(e) => setEditing({ ...editing, certificateFileName: e.target.value })} className="mt-1 w-full max-w-md rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
+            <label htmlFor="crs-file" className="block text-xs font-semibold text-slate-300">Display / Download Filename</label>
+            <input id="crs-file" value={editing.certificateFileName} onChange={(e) => setEditing({ ...editing, certificateFileName: e.target.value })} placeholder="certificate.pdf" className="mt-1 w-full max-w-md rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
           </div>
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 cursor-pointer">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
+            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer">
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{saving ? 'Saving...' : 'Save Course'}</span>
             </button>
@@ -667,42 +718,75 @@ export function TrainingCoursesEditor({
       )}
 
       <div className="divide-y divide-white/10">
-        {items.map((item) => (
-          <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#071133]">
-                {item.certificateImage.toLowerCase().endsWith('.pdf') ? (
-                  <FileText className="h-4 w-4 text-sky-400" aria-hidden="true" />
-                ) : (
-                  <img
-                    src={item.certificateImage}
-                    alt={item.title}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
-                )}
+        {items.map((item) => {
+          const isPdf = isPdfCourse(item.certificateImage, item.certificateFileName);
+          return (
+            <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#071133]">
+                  {isPdf && item.certificateImage ? (
+                    <PdfCanvasViewer url={item.certificateImage} maxPages={1} thumbnail />
+                  ) : item.certificateImage ? (
+                    <img
+                      src={item.certificateImage}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <FileText className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-bold text-white">{item.title}</div>
+                  <div className="truncate text-xs text-sky-300">
+                    {item.provider}
+                    {item.certificateFileName ? ` · ${item.certificateFileName}` : ''}
+                  </div>
+                </div>
               </div>
-              <div className="min-w-0">
-                <div className="truncate text-sm font-bold text-white">{item.title}</div>
-                <div className="truncate text-xs text-sky-300">{item.provider} · {item.certificateFileName}</div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {item.certificateImage && (
+                  <a
+                    href={item.certificateImage}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`View ${item.title} certificate in a new tab`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 hover:text-white"
+                  >
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    <span>View</span>
+                  </a>
+                )}
+                <ItemActions
+                  id={item.id}
+                  label={item.title}
+                  visibility={item.visibility}
+                  onEdit={() => {
+                    setStatus(null);
+                    setEditing(item);
+                  }}
+                  onToggleVisibility={async () => {
+                    try {
+                      await saveTrainingCourse({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                      await onSaved();
+                    } catch (err) {
+                      setStatus({ type: 'err', text: err instanceof Error ? err.message : 'Failed to update visibility.' });
+                    }
+                  }}
+                  onDelete={async () => {
+                    try {
+                      await deleteCmsDocument('trainingCourses', item.id);
+                      await onSaved();
+                    } catch (err) {
+                      setStatus({ type: 'err', text: err instanceof Error ? err.message : 'Failed to delete course.' });
+                    }
+                  }}
+                />
               </div>
             </div>
-            <ItemActions
-              id={item.id}
-              label={item.title}
-              visibility={item.visibility}
-              onEdit={() => setEditing(item)}
-              onToggleVisibility={async () => {
-                await saveTrainingCourse({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                await onSaved();
-              }}
-              onDelete={async () => {
-                await deleteCmsDocument('trainingCourses', item.id);
-                await onSaved();
-              }}
-            />
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

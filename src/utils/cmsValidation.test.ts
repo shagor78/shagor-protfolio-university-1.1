@@ -8,6 +8,7 @@ import {
   isSafeUrl,
   isValidDocumentId,
   normalizeStringList,
+  resolveUploadMimeType,
   sanitizeBlogPost,
   sanitizeNavItem,
   sanitizeProjectItem,
@@ -99,7 +100,7 @@ test('sanitizeBlogPost and computeBlogAnalytics track media, views, and likes sa
   assert.equal(sanitized.likes, 12);
 
   const analytics = computeBlogAnalytics([
-    { ...BLOG_POSTS[0], views: 100, likes: 15, visibility: 'public' },
+    { ...BLOG_POSTS[0], views: 100, likes: 15, visibility: 'public', mediaUrl: '/uploads/demo-note.png', mediaType: 'image' },
     { ...BLOG_POSTS[1], views: 40, likes: 5, visibility: 'draft', mediaUrl: '', mediaType: 'none' },
   ]);
   assert.equal(analytics.totalPosts, 2);
@@ -112,6 +113,10 @@ test('sanitizeBlogPost and computeBlogAnalytics track media, views, and likes sa
 
 test('validateUploadFile restricts MIME types and size limits per upload kind', () => {
   assert.equal(validateUploadFile({ name: 'cv.pdf', type: 'application/pdf', size: 1024 }, 'resume').valid, true);
+  assert.equal(validateUploadFile({ name: 'Ethical_Hacker.pdf', type: '', size: 1024 }, 'certificate').valid, true);
+  assert.equal(validateUploadFile({ name: 'Ethical_Hacker.pdf', type: 'application/octet-stream', size: 1024 }, 'certificate').resolvedMime, 'application/pdf');
+  assert.equal(validateUploadFile({ name: 'cert.png', type: 'application/octet-stream', size: 1024 }, 'certificate').resolvedMime, 'image/png');
+  assert.equal(resolveUploadMimeType('application/x-pdf', 'resume.pdf'), 'application/pdf');
   assert.equal(validateUploadFile({ name: 'hack.exe', type: 'application/x-msdownload', size: 1024 }, 'resume').valid, false);
   assert.equal(validateUploadFile({ name: 'demo.mp4', type: 'video/mp4', size: 5 * 1024 * 1024 }, 'blog').valid, true);
   assert.equal(validateUploadFile({ name: 'huge.mp4', type: 'video/mp4', size: 35 * 1024 * 1024 }, 'blog').valid, false);

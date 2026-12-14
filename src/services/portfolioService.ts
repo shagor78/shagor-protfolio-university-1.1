@@ -248,11 +248,12 @@ export async function uploadPortfolioFile(
     throw new Error(check.error || 'Invalid file selected.');
   }
   const authHeader = await getAdminAuthHeader();
+  const resolvedContentType = check.resolvedMime || file.type || 'application/octet-stream';
   const response = await fetch(`/api/upload?kind=${encodeURIComponent(kind)}`, {
     method: 'POST',
     headers: {
       ...authHeader,
-      'Content-Type': file.type || 'application/octet-stream',
+      'Content-Type': resolvedContentType,
       'X-File-Name': encodeURIComponent(file.name),
     },
     body: file,
@@ -269,7 +270,7 @@ export async function uploadPortfolioFile(
   return {
     url: data.url,
     fileName: data.fileName || file.name,
-    mimeType: data.mimeType || file.type,
+    mimeType: data.mimeType || resolvedContentType,
     size: data.size || file.size,
   };
 }

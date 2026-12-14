@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BLOG_POSTS,
   EDUCATION,
   EXPERIENCES,
   HERO_STATS,
@@ -10,8 +11,15 @@ import {
   TRAINING_COURSES,
 } from '../data/resumeData';
 import {
+  buildAnimatedNameWords,
+  buildProjectArchitectureHref,
   filterProjectsByCategory,
   filterSkillCategories,
+  resolveProjectIdFromLocation,
+  resolveThemeMode,
+  resolveViewModeFromLocation,
+  selectHeroOrbitTiles,
+  selectMobileNavItems,
   validateContactForm,
 } from './portfolioLogic';
 
@@ -86,4 +94,94 @@ test('validateContactForm rejects invalid inputs and accepts complete submission
 
   assert.equal(validResult.isValid, true);
   assert.deepEqual(validResult.errors, {});
+});
+
+test('resolveViewModeFromLocation separates portfolio, dedicated blog page, project architecture page, and admin routes cleanly', () => {
+  assert.equal(resolveViewModeFromLocation({ pathname: '/', search: '', hash: '' }), 'portfolio');
+  assert.equal(resolveViewModeFromLocation({ pathname: '/', search: '', hash: '#projects' }), 'portfolio');
+  assert.equal(resolveViewModeFromLocation({ pathname: '/', search: '', hash: '#blog' }), 'blog');
+  assert.equal(resolveViewModeFromLocation({ pathname: '/blog', search: '', hash: '' }), 'blog');
+  assert.equal(resolveViewModeFromLocation({ pathname: '/', search: '?view=blog', hash: '' }), 'blog');
+  assert.equal(
+    resolveViewModeFromLocation({ pathname: '/', search: '?project=multi-cloud-terraform', hash: '' }),
+    'project',
+  );
+  assert.equal(
+    resolveProjectIdFromLocation({ pathname: '/', search: '?project=multi-cloud-terraform', hash: '' }),
+    'multi-cloud-terraform',
+  );
+  assert.equal(
+    resolveProjectIdFromLocation({ pathname: '/projects/isp-core-routing-topology', search: '', hash: '' }),
+    'isp-core-routing-topology',
+  );
+  assert.equal(
+    resolveProjectIdFromLocation({ pathname: '/', search: '', hash: '#project/cicd-kubernetes-platform' }),
+    'cicd-kubernetes-platform',
+  );
+  assert.equal(buildProjectArchitectureHref('multi-cloud-terraform'), '/?project=multi-cloud-terraform');
+  assert.equal(resolveViewModeFromLocation({ pathname: '/admin', search: '', hash: '' }), 'admin');
+  assert.equal(resolveViewModeFromLocation({ pathname: '/', search: '?admin=1', hash: '' }), 'admin');
+});
+
+test('BLOG_POSTS do not duplicate portfolio project illustrations', () => {
+  const projectImages = new Set(PROJECTS.map((p) => p.image).filter(Boolean));
+  for (const post of BLOG_POSTS) {
+    assert.equal(projectImages.has(post.mediaUrl), false);
+  }
+});
+
+test('buildAnimatedNameWords splits full name into staggered gradient words', () => {
+  const words = buildAnimatedNameWords('MD. Shagor Islam');
+  assert.equal(words.length, 3);
+  assert.deepEqual(
+    words.map((w) => w.word),
+    ['MD.', 'Shagor', 'Islam'],
+  );
+  assert.deepEqual(
+    words.map((w) => w.delayMs),
+    [0, 340, 680],
+  );
+  assert.deepEqual(
+    words.map((w) => w.backgroundPosition),
+    ['0% 0%', '50% 0%', '100% 0%'],
+  );
+  assert.equal(buildAnimatedNameWords('   ').length, 0);
+});
+
+test('resolveThemeMode defaults to dark and recognizes light mode', () => {
+  assert.equal(resolveThemeMode(null), 'dark');
+  assert.equal(resolveThemeMode(undefined), 'dark');
+  assert.equal(resolveThemeMode('dark'), 'dark');
+  assert.equal(resolveThemeMode('invalid'), 'dark');
+  assert.equal(resolveThemeMode('light'), 'light');
+});
+
+test('selectHeroOrbitTiles maps aws, kubernetes, docker, and terraform orbital slots with fallbacks', () => {
+  const mapped = selectHeroOrbitTiles([
+    { iconKey: 'terraform', label: 'Terraform IaC', targetSkillCategory: 'IaC & Web Proxy Config' },
+    { iconKey: 'aws', label: 'AWS Cloud', targetSkillCategory: 'Cloud & Infrastructure' },
+  ]);
+
+  assert.equal(mapped.length, 4);
+  assert.deepEqual(
+    mapped.map((m) => ({ slot: m.slot, iconKey: m.iconKey })),
+    [
+      { slot: 'top-left', iconKey: 'aws' },
+      { slot: 'mid-left', iconKey: 'kubernetes' },
+      { slot: 'top-right', iconKey: 'docker' },
+      { slot: 'mid-right', iconKey: 'terraform' },
+    ],
+  );
+  assert.equal(mapped[0].label, 'AWS Cloud');
+  assert.equal(mapped[1].label, 'Kubernetes');
+  assert.equal(mapped[2].label, 'Docker');
+  assert.equal(mapped[3].label, 'Terraform IaC');
+});
+
+test('selectMobileNavItems keeps only Home, About, Experience, and Contact in order', () => {
+  const mobileItems = selectMobileNavItems(NAV_ITEMS);
+  assert.deepEqual(
+    mobileItems.map((item) => item.id),
+    ['home', 'about', 'experience', 'contact'],
+  );
 });

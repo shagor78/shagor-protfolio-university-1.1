@@ -8,32 +8,64 @@ import { HeroSection } from './components/HeroSection';
 import { AboutSection } from './components/AboutSection';
 import { ExperienceSection } from './components/ExperienceSection';
 import { ProjectsSection } from './components/ProjectsSection';
+import { ProjectArchitecturePage } from './components/ProjectArchitecturePage';
 import { SkillsSection } from './components/SkillsSection';
 import { BlogSection } from './components/BlogSection';
 import { ContactSection } from './components/ContactSection';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 
-function getInitialViewMode(): 'portfolio' | 'blog' | 'admin' {
+import {
+  AppViewMode,
+  resolveProjectIdFromLocation,
+  resolveThemeMode,
+  resolveViewModeFromLocation,
+  ThemeMode,
+} from './utils/portfolioLogic';
+
+const THEME_STORAGE_KEY = 'portfolio_theme_v1';
+
+function getInitialViewMode(): AppViewMode {
   if (typeof window === 'undefined') return 'portfolio';
-  const params = new URLSearchParams(window.location.search);
-  if (
-    params.get('admin') === '1' ||
-    window.location.pathname === '/admin' ||
-    window.location.hash === '#admin'
-  ) {
-    return 'admin';
+  return resolveViewModeFromLocation(window.location);
+}
+
+function getInitialProjectId(): string | null {
+  if (typeof window === 'undefined') return null;
+  return resolveProjectIdFromLocation(window.location);
+}
+
+function getInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    return resolveThemeMode(window.localStorage.getItem(THEME_STORAGE_KEY));
+  } catch {
+    return 'dark';
   }
-  return 'portfolio';
 }
 
 function PortfolioShell() {
   const { publicContent } = usePortfolio();
   const { settings, skillCategories } = publicContent;
 
-  const [viewMode, setViewMode] = useState<'portfolio' | 'blog' | 'admin'>(getInitialViewMode);
-  const [activeSection, setActiveSection] = useState<NavSectionId>('home');
-  const [selectedSkillGroup, setSelectedSkillGroup] = useState<string>('All');
+  const [viewMode, setViewMode] = useState<AppViewMode>(getInitialViewMode);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(getInitialProjectId);
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [activeSection, setActiveSection] = useState<NavSectionId>(() => {
+    const mode = getInitialViewMode();
+    if (mode === 'blog') return 'blog';
+    if (mode === 'project') return 'projects';
+    return 'home';
+  });
   const [highlightedSkillTitle, setHighlightedSkillTitle] = useState<string | null>(null);
+
+  const handleThemeChange = (nextTheme: ThemeMode) => {
+    setTheme(nextTheme);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
 
   const scrollToSection = (sectionId: NavSectionId) => {
     if (sectionId === 'home') {
@@ -46,17 +78,66 @@ function PortfolioShell() {
     }
   };
 
+  useEffect(() => {
+    const syncFromLocation = () => {
+      const nextMode = resolveViewModeFromLocation(window.location);
+      setViewMode(nextMode);
+      setSelectedProjectId(resolveProjectIdFromLocation(window.location));
+      if (nextMode === 'blog') {
+        setActiveSection('blog');
+      } else if (nextMode === 'project') {
+        setActiveSection('projects');
+      } else if (nextMode === 'portfolio') {
+        const hashId = window.location.hash.replace(/^#/, '') as NavSectionId;
+        if (
+          hashId === 'about' ||
+          hashId === 'experience' ||
+          hashId === 'projects' ||
+          hashId === 'skills' ||
+          hashId === 'contact'
+        ) {
+          setActiveSection(hashId);
+        } else {
+          setActiveSection('home');
+        }
+      }
+    };
+
+    window.addEventListener('hashchange', syncFromLocation);
+    window.addEventListener('popstate', syncFromLocation);
+    return () => {
+      window.removeEventListener('hashchange', syncFromLocation);
+      window.removeEventListener('popstate', syncFromLocation);
+    };
+  }, []);
+
   const handleNavigate = (sectionId: NavSectionId) => {
     setActiveSection(sectionId);
 
     if (sectionId === 'blog') {
       setViewMode('blog');
+      if (window.location.hash !== '#blog' || window.location.search.includes('project=')) {
+        window.history.pushState(null, '', '/#blog');
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
+    const nextTargetUrl = sectionId === 'home' ? '/' : `/#${sectionId}`;
+    if (
+      window.location.pathname === '/blog' ||
+      window.location.pathname.startsWith('/projects/') ||
+      window.location.hash === '#blog' ||
+      window.location.hash.startsWith('#project') ||
+      window.location.search.includes('view=blog') ||
+      window.location.search.includes('project=')
+    ) {
+      window.history.pushState(null, '', nextTargetUrl);
+    }
+
     if (viewMode !== 'portfolio') {
       setViewMode('portfolio');
+      setSelectedProjectId(null);
       window.requestAnimationFrame(() => {
         window.setTimeout(() => scrollToSection(sectionId), 40);
       });
@@ -68,13 +149,7 @@ function PortfolioShell() {
 
   const handleSelectStackSkill = (skillCategoryTitle: string) => {
     const matched = skillCategories.find((cat) => cat.title === skillCategoryTitle);
-    if (matched) {
-      setSelectedSkillGroup(matched.group);
-      setHighlightedSkillTitle(matched.title);
-    } else {
-      setSelectedSkillGroup('All');
-      setHighlightedSkillTitle(null);
-    }
+    setHighlightedSkillTitle(matched ? matched.title : null);
     handleNavigate('skills');
   };
 
@@ -111,7 +186,11 @@ function PortfolioShell() {
         onBackToSite={() => {
           setViewMode('portfolio');
           setActiveSection('home');
-          if (window.location.hash === '#admin') {
+          if (
+            window.location.hash === '#admin' ||
+            window.location.pathname === '/admin' ||
+            window.location.search.includes('admin=1')
+          ) {
             window.history.replaceState(null, '', '/');
           }
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -121,12 +200,25 @@ function PortfolioShell() {
   }
 
   return (
-    <div className="min-h-screen bg-[#071133] text-slate-100">
-      <Navbar activeSection={activeSection} onNavigate={handleNavigate} />
+    <div
+      data-theme={theme}
+      className="portfolio-theme-root min-h-screen bg-[#071133] text-slate-100"
+    >
+      <Navbar
+        activeSection={activeSection}
+        onNavigate={handleNavigate}
+        theme={theme}
+        onThemeChange={handleThemeChange}
+      />
 
       <main>
         {viewMode === 'blog' ? (
           <BlogSection onBackToPortfolio={() => handleNavigate('home')} />
+        ) : viewMode === 'project' ? (
+          <ProjectArchitecturePage
+            projectId={selectedProjectId}
+            onBackToProjects={() => handleNavigate('projects')}
+          />
         ) : (
           <>
             <HeroSection
@@ -136,14 +228,7 @@ function PortfolioShell() {
             <AboutSection />
             <ExperienceSection />
             <ProjectsSection />
-            <SkillsSection
-              selectedGroup={selectedSkillGroup}
-              onGroupChange={(group) => {
-                setSelectedSkillGroup(group);
-                setHighlightedSkillTitle(null);
-              }}
-              highlightedCategoryTitle={highlightedSkillTitle}
-            />
+            <SkillsSection highlightedCategoryTitle={highlightedSkillTitle} />
             <ContactSection />
           </>
         )}

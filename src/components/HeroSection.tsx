@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import { HeroStat, NavSectionId } from '../data/resumeData';
 import { usePortfolio } from '../context/PortfolioContext';
-import { ServerSkylineBackdrop, StackLogoIcon } from './TechIcons';
+import { ServerSkylineBackdrop } from './TechIcons';
+import { HeroDevOpsVisual } from './HeroDevOpsVisual';
+import { PdfCanvasViewer } from './PdfCanvasViewer';
+import { buildAnimatedNameWords } from '../utils/portfolioLogic';
 
 interface HeroSectionProps {
   onNavigate: (sectionId: NavSectionId) => void;
@@ -40,7 +43,18 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
 
   const [resumeOpen, setResumeOpen] = useState(false);
   const [hoveredCta, setHoveredCta] = useState<'projects' | 'contact' | 'resume' | null>(null);
+  const [nameAnimCycle, setNameAnimCycle] = useState(0);
   const highlightedCta = hoveredCta ?? 'projects';
+  const animatedNameWords = buildAnimatedNameWords(settings.fullName, 340);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = window.setInterval(() => {
+      setNameAnimCycle((prev) => prev + 1);
+    }, 5800);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!resumeOpen) return;
@@ -54,7 +68,7 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
   return (
     <section
       id="home"
-      className="hero-cosmic-bg relative overflow-x-clip overflow-y-visible pt-6 pb-8 sm:pt-8 sm:pb-10 lg:flex lg:min-h-[calc(100vh-67px)] lg:flex-col lg:pt-4 lg:pb-6"
+      className="hero-cosmic-bg relative overflow-x-clip overflow-y-visible pt-3 pb-8 sm:pt-5 sm:pb-10 lg:flex lg:min-h-[clamp(620px,calc(100vh-115px),785px)] lg:flex-col lg:pt-0 lg:pb-6"
     >
       {/* Subtle Cosmic Starfield Particles */}
       <div
@@ -85,9 +99,24 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
 
       <div className="relative z-10 mx-auto w-full max-w-[1340px] px-4 sm:px-6 lg:flex lg:flex-1 lg:flex-col lg:justify-between lg:px-8">
         {/* Main Hero Split */}
-        <div className="grid grid-cols-1 items-center gap-8 sm:gap-10 lg:flex-1 lg:grid-cols-12 lg:items-stretch lg:gap-6">
+        <div className="relative grid grid-cols-1 items-center gap-8 sm:gap-10 lg:flex-1 lg:grid-cols-12 lg:items-stretch lg:gap-6">
+          {/* Mobile Background Layer: DevOps Cloud & Servers behind hero copy */}
+          <div
+            aria-hidden="true"
+            className="hero-mobile-bg-wrap pointer-events-none absolute -inset-x-4 top-6 bottom-0 z-0 flex items-center justify-center lg:hidden"
+          >
+            <div className="hero-mobile-bg-visual w-full max-w-[440px] opacity-[0.24]">
+              <HeroDevOpsVisual
+                heroStackTiles={heroStackTiles}
+                onSelectStackSkill={onSelectStackSkill}
+                decorative
+              />
+            </div>
+            <div className="hero-mobile-readability-scrim absolute inset-0" />
+          </div>
+
           {/* Left Column: Intro, Name, Bio, CTAs */}
-          <div className="min-w-0 w-full overflow-visible py-2 lg:col-span-6 lg:self-center lg:py-8 lg:pr-2 xl:py-10">
+          <div className="relative z-10 min-w-0 w-full overflow-visible py-2 lg:col-span-6 lg:self-center lg:py-4 lg:pr-2 xl:py-5">
             {settings.availability.trim() && (
               <div className="mb-5 inline-flex max-w-full flex-wrap items-center gap-2.5 rounded-full border border-emerald-400/35 bg-emerald-950/45 px-4 py-1.5 text-xs font-medium text-emerald-300 backdrop-blur-sm sm:text-sm xl:mb-6">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]" aria-hidden="true" />
@@ -99,8 +128,23 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
               <span className="block text-[clamp(2rem,3.6vw,3.35rem)] leading-[1.18]">
                 {settings.heroGreeting}
               </span>
-              <span className="mt-1 block overflow-visible py-1.5 pr-1 text-[clamp(2rem,3.75vw,3.55rem)] leading-[1.24] bg-gradient-to-r from-sky-400 via-indigo-300 to-fuchsia-400 bg-clip-text text-transparent">
-                {settings.fullName}
+              <span
+                aria-label={settings.fullName}
+                className="mt-1 flex flex-wrap items-baseline gap-x-[0.26em] overflow-visible py-1.5 pr-1 text-[clamp(2rem,3.75vw,3.55rem)] leading-[1.24]"
+              >
+                {animatedNameWords.map((item) => (
+                  <span
+                    key={`${nameAnimCycle}-${item.index}-${item.word}`}
+                    style={{
+                      animationDelay: `${item.delayMs}ms`,
+                      backgroundSize: item.backgroundSize,
+                      backgroundPosition: item.backgroundPosition,
+                    }}
+                    className="hero-name-word inline-block overflow-visible py-0.5 bg-gradient-to-r from-sky-400 via-indigo-300 to-fuchsia-400 bg-clip-text text-transparent"
+                  >
+                    {item.word}
+                  </span>
+                ))}
               </span>
               <span className="mt-2 block text-[clamp(1.35rem,2.35vw,2.2rem)] font-bold leading-[1.3] text-white">
                 {settings.role}
@@ -176,56 +220,12 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
             </div>
           </div>
 
-          {/* Right Column: Portrait Illustration + Upper-Aligned 2x4 Glass Tech Stack Grid */}
-          <div className="min-w-0 w-full lg:col-span-6 lg:self-stretch flex flex-col justify-end">
-            <div className="relative flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:justify-center sm:gap-8 lg:h-full lg:items-end lg:justify-end lg:gap-3 xl:gap-4">
-              {/* Portrait with Soft Radial Orb & Edge Blend */}
-              <div className="relative flex w-60 max-w-full shrink-0 items-end justify-center sm:w-68 lg:w-[clamp(245px,25vw,375px)] min-[1400px]:w-[390px] lg:-mb-8 xl:-mb-10">
-                <div
-                  className="pointer-events-none absolute top-12 h-56 w-56 rounded-full bg-gradient-to-tr from-cyan-400/50 via-indigo-500/45 to-fuchsia-500/50 blur-2xl lg:top-16 xl:h-72 xl:w-72"
-                  aria-hidden="true"
-                />
-                <img
-                  src={settings.heroPortraitUrl}
-                  alt={`Illustration of ${settings.fullName}, ${settings.role}`}
-                  referrerPolicy="no-referrer"
-                  className="hero-portrait-mask relative z-10 w-full h-auto max-h-[340px] object-cover object-top sm:max-h-[380px] lg:h-[clamp(440px,70vh,650px)] lg:max-h-none"
-                />
-              </div>
-
-              {/* 2x4 Glassmorphic Tech Stack Grid (starts at eye/shoulder level above skyline) */}
-              <div
-                aria-label="Core DevOps technologies"
-                className="relative z-10 grid w-full max-w-[244px] grid-cols-2 gap-3 sm:w-[232px] shrink-0 lg:self-start lg:mt-[72px] lg:w-[clamp(174px,16.5vw,224px)] lg:gap-2.5 xl:mt-[92px] xl:gap-3"
-              >
-                {heroStackTiles.map((tile) => {
-                  const showLabel =
-                    typeof tile.showLabel === 'boolean'
-                      ? tile.showLabel
-                      : tile.iconKey === 'docker' ||
-                        tile.iconKey === 'grafana' ||
-                        tile.iconKey === 'terraform';
-
-                  return (
-                    <button
-                      key={tile.id}
-                      type="button"
-                      onClick={() => onSelectStackSkill(tile.targetSkillCategory)}
-                      aria-label={`Explore ${tile.label} skills`}
-                      title={`Explore ${tile.label} skills`}
-                      className="glass-stack-tile group flex min-h-[72px] flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2.5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300/60 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 cursor-pointer lg:min-h-[70px] xl:min-h-[82px]"
-                    >
-                      <StackLogoIcon iconKey={tile.iconKey} />
-                      {showLabel && (
-                        <span className="text-[11px] font-medium leading-tight text-slate-200/95 group-hover:text-white xl:text-xs">
-                          {tile.label}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          {/* Desktop Right Column: Glowing DevOps Cloud, Server Cluster & Floating Stack Tiles */}
+          <div className="hidden min-w-0 w-full lg:col-span-6 lg:self-center lg:flex lg:items-center lg:justify-center lg:py-2">
+            <HeroDevOpsVisual
+              heroStackTiles={heroStackTiles}
+              onSelectStackSkill={onSelectStackSkill}
+            />
           </div>
         </div>
 
@@ -285,7 +285,7 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
                 <a
                   href={settings.resumePdfUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/15 hover:text-white transition-colors"
                 >
                   <span>Open Tab</span>
@@ -310,11 +310,10 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
               </div>
             </div>
 
-            <div className="flex-1 bg-[#071133]">
-              <iframe
-                src={settings.resumePdfUrl}
-                title={`${settings.fullName} Resume PDF`}
-                className="h-full w-full border-0"
+            <div className="min-h-0 flex-1 bg-[#050d28]">
+              <PdfCanvasViewer
+                url={settings.resumePdfUrl}
+                fileName={settings.resumeFileName}
               />
             </div>
           </div>

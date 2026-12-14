@@ -200,12 +200,17 @@ export function sanitizeEducationItem(item: EducationItem, fallbackOrder = 0) {
 }
 
 export function sanitizeTrainingCourse(item: TrainingCourseItem, fallbackOrder = 0) {
-  const safeImg = isSafeUrl(item.certificateImage) ? item.certificateImage : '/certificates/devops-cloud-bongodev.svg';
+  const safeImg = isSafeUrl(item.certificateImage) ? clampString(item.certificateImage, 500) : '/certificates/devops-cloud-bongodev.svg';
+  const fallbackName = !safeImg
+    ? ''
+    : safeImg.toLowerCase().split('?')[0].endsWith('.pdf')
+      ? 'certificate.pdf'
+      : 'certificate.svg';
   return {
     title: clampString(item.title || 'Course', 160),
     provider: clampString(item.provider || 'Provider', 160),
-    certificateImage: clampString(safeImg, 500),
-    certificateFileName: clampString(item.certificateFileName || 'certificate.svg', 200),
+    certificateImage: safeImg,
+    certificateFileName: clampString(item.certificateFileName || fallbackName, 200),
     order: typeof item.order === 'number' ? item.order : fallbackOrder,
     visibility: normalizeVisibility(item.visibility),
   };
@@ -330,10 +335,47 @@ const ALLOWED_UPLOAD_MIMES: Record<UploadKind, string[]> = {
   blog: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'],
 };
 
+const EXT_TO_MIME: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.gif': 'image/gif',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+};
+
+const MIME_ALIASES: Record<string, string> = {
+  'application/x-pdf': 'application/pdf',
+  'application/acrobat': 'application/pdf',
+  'image/pjpeg': 'image/jpeg',
+  'image/x-png': 'image/png',
+};
+
+export function resolveUploadMimeType(rawType: string, fileName: string): string {
+  const cleanedType = rawType.split(';')[0].trim().toLowerCase();
+  const aliased = MIME_ALIASES[cleanedType] || cleanedType;
+  if (aliased && aliased !== 'application/octet-stream' && aliased !== 'binary/octet-stream') {
+    return aliased;
+  }
+  const lowerName = fileName.trim().toLowerCase();
+  const dotIdx = lowerName.lastIndexOf('.');
+  if (dotIdx >= 0) {
+    const ext = lowerName.slice(dotIdx);
+    if (EXT_TO_MIME[ext]) {
+      return EXT_TO_MIME[ext];
+    }
+  }
+  return aliased;
+}
+
 export function validateUploadFile(
   file: { name: string; type: string; size: number },
   kind: UploadKind,
-): { valid: boolean; error?: string } {
+): { valid: boolean; error?: string; resolvedMime?: string } {
   if (!file || file.size <= 0) {
     return { valid: false, error: 'Selected file is empty.' };
   }
@@ -344,12 +386,12 @@ export function validateUploadFile(
       error: `File exceeds the ${kind === 'blog' ? '30 MB' : '15 MB'} upload limit.`,
     };
   }
-  const normalizedType = file.type.toLowerCase().trim();
-  if (!ALLOWED_UPLOAD_MIMES[kind].includes(normalizedType)) {
+  const resolvedMime = resolveUploadMimeType(file.type || '', file.name || '');
+  if (!ALLOWED_UPLOAD_MIMES[kind].includes(resolvedMime)) {
     return {
       valid: false,
-      error: `Unsupported file type (${normalizedType || 'unknown'}).`,
+      error: `Unsupported file type (${resolvedMime || 'unknown'}).`,
     };
   }
-  return { valid: true };
+  return { valid: true, resolvedMime };
 }

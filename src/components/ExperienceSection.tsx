@@ -16,11 +16,11 @@ export function ExperienceSection() {
       className="border-t border-white/10 bg-[#09153f] py-20 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
+        <div className="w-full">
           <p className="text-sm font-semibold tracking-wide text-sky-400">
             {settings.experienceEyebrow}
           </p>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl text-balance">
+          <h2 className="mt-2 text-xl font-bold tracking-tight text-white leading-snug sm:text-2xl lg:text-[23px] xl:text-[26px] xl:whitespace-nowrap">
             {settings.experienceTitle}
           </h2>
         </div>

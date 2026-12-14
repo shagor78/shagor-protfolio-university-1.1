@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  ExternalLink,
   FileText,
   Film,
   Image as ImageIcon,
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 import { uploadPortfolioFile } from '../../services/portfolioService';
 import { UploadKind } from '../../utils/cmsValidation';
+import { PdfCanvasViewer } from '../PdfCanvasViewer';
 
 interface MediaUploadFieldProps {
   id: string;
@@ -215,19 +217,23 @@ export function MediaUploadField({
       )}
 
       {previewKind === 'pdf' && value && (
-        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#071133] px-3 py-2 text-xs">
-          <span className="inline-flex items-center gap-2 text-slate-200">
-            <FileText className="h-4 w-4 text-sky-400" aria-hidden="true" />
-            <span>PDF ready: {fileName || value.split('/').pop()}</span>
-          </span>
-          <a
-            href={value}
-            target="_blank"
-            rel="noreferrer"
-            className="font-semibold text-sky-300 hover:text-white"
-          >
-            Preview PDF
-          </a>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#071133] px-3 py-2 text-xs">
+            <span className="inline-flex min-w-0 items-center gap-2 text-slate-200">
+              <FileText className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
+              <span className="truncate">PDF ready: {fileName || value.split('/').pop()}</span>
+            </span>
+            <a
+              href={value}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 font-semibold text-sky-300 hover:text-white"
+            >
+              <span>Open in New Tab</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          </div>
+          <PdfCanvasViewer url={value} fileName={fileName} maxPages={1} compact />
         </div>
       )}
     </div>
