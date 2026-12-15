@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Edit3,
@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Plus,
   Save,
+  Search,
   ThumbsUp,
   Trash2,
   X,
@@ -44,6 +45,7 @@ import {
 import {
   joinLines,
   slugifyId,
+  sortBlogPostsNewestFirst,
   splitCommaOrLineList,
   splitLines,
 } from '../../utils/cmsValidation';
@@ -996,8 +998,10 @@ export function ProjectsEditor({
   const [highlightsText, setHighlightsText] = useState('');
   const [deliverablesText, setDeliverablesText] = useState('');
   const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const openEditor = (item: ProjectItem) => {
+    setStatus(null);
     setEditing({ ...item });
     setStackText(item.stack.join(', '));
     setHighlightsText(joinLines(item.architectureHighlights));
@@ -1022,8 +1026,13 @@ export function ProjectsEditor({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing || !editing.title.trim() || !editing.summary.trim()) return;
+    if (!editing) return;
+    if (!editing.title.trim() || !editing.summary.trim()) {
+      setStatus({ type: 'err', text: 'Please enter a project title and summary.' });
+      return;
+    }
     setSaving(true);
+    setStatus(null);
     try {
       await saveProjectItem({
         ...editing,
@@ -1033,6 +1042,9 @@ export function ProjectsEditor({
       });
       await onSaved();
       setEditing(null);
+      setStatus({ type: 'ok', text: 'Project saved.' });
+    } catch (err) {
+      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to save project.') });
     } finally {
       setSaving(false);
     }
@@ -1043,7 +1055,7 @@ export function ProjectsEditor({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-bold text-white">Projects ({items.length})</h3>
-          <p className="text-xs text-slate-400">Add, edit, or delete portfolio project cards and architecture details.</p>
+          <p className="text-xs text-slate-400">Add, edit, or delete portfolio project cards and architecture visuals.</p>
         </div>
         <button type="button" onClick={startNew} className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1051,8 +1063,19 @@ export function ProjectsEditor({
         </button>
       </div>
 
+      <StatusAlert message={status} />
+
       {editing && (
         <form onSubmit={handleSave} className="rounded-xl border border-sky-400/35 bg-[#071133] p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold text-white">
+              {items.some((p) => p.id === editing.id) ? 'Edit Project' : 'Add Project'}
+            </h4>
+            <button type="button" onClick={() => setEditing(null)} aria-label="Close project form" className="text-slate-400 hover:text-white cursor-pointer">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <label htmlFor="prj-title" className="block text-xs font-semibold text-slate-300">Project Title</label>
@@ -1067,18 +1090,27 @@ export function ProjectsEditor({
               <input id="prj-ord" type="number" value={editing.order ?? 0} onChange={(e) => setEditing({ ...editing, order: Number(e.target.value) })} className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white tabular-nums" />
             </div>
             <div>
-              <label htmlFor="prj-img" className="block text-xs font-semibold text-slate-300">Image Path / URL (optional)</label>
-              <input id="prj-img" value={editing.image || ''} onChange={(e) => setEditing({ ...editing, image: e.target.value })} className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
-            </div>
-            <div>
               <label htmlFor="prj-repo" className="block text-xs font-semibold text-slate-300">GitHub URL</label>
               <input id="prj-repo" value={editing.repoUrl} onChange={(e) => setEditing({ ...editing, repoUrl: e.target.value })} className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label htmlFor="prj-impact" className="block text-xs font-semibold text-slate-300">Outcome / Impact</label>
               <input id="prj-impact" value={editing.impact} onChange={(e) => setEditing({ ...editing, impact: e.target.value })} className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
             </div>
           </div>
+
+          <MediaUploadField
+            id="prj-img"
+            label="Project Cover Image (Optional)"
+            helperText="Upload a screenshot or architecture diagram from your computer (PNG, JPG, WEBP, SVG) or paste a URL."
+            kind="project"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+            value={editing.image || ''}
+            mediaTypeHint="image"
+            onUploaded={({ url }) => setEditing({ ...editing, image: url })}
+            onUrlChange={(url) => setEditing({ ...editing, image: url })}
+            onClear={() => setEditing({ ...editing, image: '' })}
+          />
 
           <div>
             <label htmlFor="prj-sum" className="block text-xs font-semibold text-slate-300">Summary</label>
@@ -1114,9 +1146,23 @@ export function ProjectsEditor({
       <div className="divide-y divide-white/10">
         {items.map((item) => (
           <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-            <div>
-              <div className="text-sm font-bold text-white">{item.title}</div>
-              <div className="text-xs text-slate-400">{item.category} · {item.stack.slice(0, 4).join(', ')}</div>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#071133]">
+                {item.image ? (
+                  <img
+                    src={item.image}
+                    alt={item.title}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <ImageIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold text-white">{item.title}</div>
+                <div className="truncate text-xs text-slate-400">{item.category} · {item.stack.slice(0, 4).join(', ')}</div>
+              </div>
             </div>
             <ItemActions
               id={item.id}
@@ -1124,12 +1170,20 @@ export function ProjectsEditor({
               visibility={item.visibility}
               onEdit={() => openEditor(item)}
               onToggleVisibility={async () => {
-                await saveProjectItem({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                await onSaved();
+                try {
+                  await saveProjectItem({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to update project visibility.') });
+                }
               }}
               onDelete={async () => {
-                await deleteCmsDocument('projects', item.id);
-                await onSaved();
+                try {
+                  await deleteCmsDocument('projects', item.id);
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete project.') });
+                }
               }}
             />
           </div>
@@ -1254,6 +1308,8 @@ export function SkillsEditor({
 }
 
 /* 7. FACEBOOK-STYLE BLOG POSTS EDITOR WITH IMAGE/VIDEO UPLOAD & VIEWS/LIKES */
+const ADMIN_BLOG_PAGE_SIZE = 25;
+
 export function BlogPostsEditor({
   items,
   onSaved,
@@ -1262,46 +1318,100 @@ export function BlogPostsEditor({
   onSaved: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState<BlogPost | null>(null);
-  const [takeawaysText, setTakeawaysText] = useState('');
-  const [contentText, setContentText] = useState('');
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [commentsByPost, setCommentsByPost] = useState<Record<string, BlogComment[]>>({});
   const [expandedCommentsPostId, setExpandedCommentsPostId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(ADMIN_BLOG_PAGE_SIZE);
+  const fetchedCommentIdsRef = useRef<Set<string>>(new Set());
+
+  const sortedItems = useMemo(() => sortBlogPostsNewestFirst(items), [items]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sortedItems;
+    return sortedItems.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        item.date.toLowerCase().includes(q) ||
+        item.excerpt.toLowerCase().includes(q),
+    );
+  }, [sortedItems, searchQuery]);
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleLimit),
+    [filteredItems, visibleLimit],
+  );
+  const hasMorePosts = visibleItems.length < filteredItems.length;
 
   useEffect(() => {
-    const ids = items.map((p) => p.id);
-    if (ids.length === 0) return;
+    const missingIds = visibleItems
+      .map((p) => p.id)
+      .filter((id) => !fetchedCommentIdsRef.current.has(id));
+    if (missingIds.length === 0) return;
+
     let active = true;
-    fetchBlogComments(ids)
-      .then((all) => {
+    missingIds.forEach((id) => fetchedCommentIdsRef.current.add(id));
+
+    fetchBlogComments(missingIds)
+      .then((fetched) => {
         if (!active) return;
-        const grouped: Record<string, BlogComment[]> = {};
-        for (const c of all) {
-          if (!grouped[c.postId]) grouped[c.postId] = [];
-          grouped[c.postId].push(c);
-        }
-        setCommentsByPost(grouped);
+        setCommentsByPost((prev) => {
+          const next = { ...prev };
+          for (const id of missingIds) {
+            next[id] = [];
+          }
+          for (const c of fetched) {
+            if (!next[c.postId]) next[c.postId] = [];
+            next[c.postId] = [...next[c.postId], c];
+          }
+          return next;
+        });
       })
-      .catch(() => {});
+      .catch(() => {
+        missingIds.forEach((id) => fetchedCommentIdsRef.current.delete(id));
+      });
     return () => {
       active = false;
     };
-  }, [items]);
+  }, [visibleItems]);
+
+  const loadCommentsForPostIfNeeded = (postId: string) => {
+    if (fetchedCommentIdsRef.current.has(postId)) return;
+    fetchedCommentIdsRef.current.add(postId);
+    fetchBlogComments([postId])
+      .then((fetched) => {
+        setCommentsByPost((prev) => ({
+          ...prev,
+          [postId]: fetched.filter((c) => c.postId === postId),
+        }));
+      })
+      .catch(() => {
+        fetchedCommentIdsRef.current.delete(postId);
+      });
+  };
 
   const openEditor = (item: BlogPost) => {
     setStatus(null);
     setEditing({ ...item });
-    setTakeawaysText(joinLines(item.keyTakeaways));
-    setContentText(joinLines(item.content));
   };
 
-  const startNew = () =>
+  const startNew = () => {
+    const minOrder = items.reduce(
+      (min, post) => Math.min(min, typeof post.order === 'number' ? post.order : 0),
+      0,
+    );
     openEditor({
       id: `post-${Date.now()}`,
       title: '',
       category: 'Cloud & IaC',
-      date: new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' }),
+      date: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
       readTime: '3 min read',
       excerpt: '',
       mediaUrl: '',
@@ -1310,9 +1420,10 @@ export function BlogPostsEditor({
       likes: 0,
       keyTakeaways: [],
       content: [],
-      order: 0,
+      order: minOrder - 1,
       visibility: 'public',
     });
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1326,12 +1437,18 @@ export function BlogPostsEditor({
     try {
       await saveBlogPost({
         ...editing,
-        keyTakeaways: splitLines(takeawaysText),
-        content: splitLines(contentText),
+        category: editing.category.trim() || 'Cloud & IaC',
+        date:
+          editing.date.trim() ||
+          new Date().toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          }),
       });
       await onSaved();
       setEditing(null);
-      setStatus({ type: 'ok', text: 'Blog post saved.' });
+      setStatus({ type: 'ok', text: 'Blog post published at the top of your feed.' });
     } catch (err) {
       setStatus({ type: 'err', text: formatCmsError(err, 'Failed to save blog post.') });
     } finally {
@@ -1358,7 +1475,7 @@ export function BlogPostsEditor({
         <div>
           <h3 className="text-base font-bold text-white">Social-Style Blog Posts ({items.length})</h3>
           <p className="text-xs text-slate-400">
-            Create posts with a short title, description, photo or video, and moderate reader comments.
+            Create posts with a short title, description, photo or video — newest posts appear first automatically.
           </p>
         </div>
         <button type="button" onClick={startNew} className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
@@ -1380,7 +1497,7 @@ export function BlogPostsEditor({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label htmlFor="blg-title" className="block text-xs font-semibold text-slate-300">Short Title</label>
               <input
@@ -1399,27 +1516,6 @@ export function BlogPostsEditor({
                 onChange={(e) => setEditing({ ...editing, category: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white"
               />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label htmlFor="blg-date" className="block text-xs font-semibold text-slate-300">Date</label>
-                <input
-                  id="blg-date"
-                  value={editing.date}
-                  onChange={(e) => setEditing({ ...editing, date: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-2.5 py-2 text-sm text-white"
-                />
-              </div>
-              <div>
-                <label htmlFor="blg-ord" className="block text-xs font-semibold text-slate-300">Order</label>
-                <input
-                  id="blg-ord"
-                  type="number"
-                  value={editing.order ?? 0}
-                  onChange={(e) => setEditing({ ...editing, order: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-2.5 py-2 text-sm text-white tabular-nums"
-                />
-              </div>
             </div>
           </div>
 
@@ -1463,17 +1559,6 @@ export function BlogPostsEditor({
             onClear={() => setEditing({ ...editing, mediaUrl: '', mediaType: 'none' })}
           />
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="blg-tk" className="block text-xs font-semibold text-slate-300">Highlights / Key Takeaways (optional, one per line)</label>
-              <textarea id="blg-tk" rows={3} value={takeawaysText} onChange={(e) => setTakeawaysText(e.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
-            </div>
-            <div>
-              <label htmlFor="blg-cnt" className="block text-xs font-semibold text-slate-300">Extended Note Paragraphs (optional, one per line)</label>
-              <textarea id="blg-cnt" rows={3} value={contentText} onChange={(e) => setContentText(e.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b1947] px-3 py-2 text-sm text-white" />
-            </div>
-          </div>
-
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 cursor-pointer">Cancel</button>
             <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
@@ -1484,8 +1569,31 @@ export function BlogPostsEditor({
         </form>
       )}
 
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setVisibleLimit(ADMIN_BLOG_PAGE_SIZE);
+            }}
+            placeholder="Search posts by title, category, or date..."
+            aria-label="Search blog posts"
+            className="w-full rounded-lg border border-white/15 bg-[#071133] py-2 pl-8 pr-3 text-xs text-white placeholder:text-slate-400 focus:border-sky-400 focus:outline-none"
+          />
+        </div>
+        <span className="text-xs text-slate-400 tabular-nums">
+          Showing {visibleItems.length} of {filteredItems.length} posts
+        </span>
+      </div>
+
       <div className="divide-y divide-white/10">
-        {items.map((item) => {
+        {visibleItems.map((item) => {
           const postComments = commentsByPost[item.id] || [];
           const commentsExpanded = expandedCommentsPostId === item.id;
           return (
@@ -1521,9 +1629,12 @@ export function BlogPostsEditor({
                       </span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedCommentsPostId(commentsExpanded ? null : item.id)
-                        }
+                        onClick={() => {
+                          if (!commentsExpanded) {
+                            loadCommentsForPostIfNeeded(item.id);
+                          }
+                          setExpandedCommentsPostId(commentsExpanded ? null : item.id);
+                        }}
                         className="inline-flex items-center gap-1 text-sky-300 hover:underline cursor-pointer"
                       >
                         <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1598,7 +1709,26 @@ export function BlogPostsEditor({
             </div>
           );
         })}
+
+        {filteredItems.length === 0 && (
+          <div className="py-8 text-center text-xs text-slate-400">
+            No blog posts match your search.
+          </div>
+        )}
       </div>
+
+      {hasMorePosts && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={() => setVisibleLimit((prev) => prev + ADMIN_BLOG_PAGE_SIZE)}
+            className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-200 transition-colors hover:bg-white/10 cursor-pointer"
+          >
+            Load {Math.min(ADMIN_BLOG_PAGE_SIZE, filteredItems.length - visibleItems.length)} More Posts (
+            {filteredItems.length - visibleItems.length} remaining)
+          </button>
+        </div>
+      )}
     </div>
   );
 }

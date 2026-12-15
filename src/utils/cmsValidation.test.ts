@@ -9,14 +9,18 @@ import {
   isSafeNavTarget,
   isSafeUrl,
   isValidDocumentId,
+  mergeCollectionItems,
+  mergePortfolioContentNonDestructive,
   normalizeStringList,
   resolveUploadMimeType,
+  restoreMissingDefaultsPreservingCustom,
   sanitizeBlogPost,
   sanitizeNavItem,
   sanitizeProjectItem,
   sanitizeSiteSettings,
   sanitizeSkillCategory,
   slugifyId,
+  sortBlogPostsNewestFirst,
   sortByOrder,
   splitCommaOrLineList,
   splitLines,
@@ -72,14 +76,23 @@ test('sanitizeSiteSettings validates required fields and preserves visibility bo
   assert.equal(unsafe.valid, false);
 });
 
-test('sanitizeProjectItem and sanitizeSkillCategory enforce array bounds and safe URLs', () => {
+test('sanitizeProjectItem and sanitizeSkillCategory enforce array bounds and safe URLs including inline project images', () => {
   const project = sanitizeProjectItem({
     ...PROJECTS[0],
+    image: 'javascript:alert(1)',
     repoUrl: 'javascript:void(0)',
     stack: Array.from({ length: 40 }, (_, i) => `Tech-${i}`),
   });
+  assert.equal(project.image, '');
   assert.equal(project.repoUrl, '');
   assert.equal(project.stack.length, 25);
+
+  const validLongBase64 = `data:image/png;base64,${'A'.repeat(1200)}`;
+  const projectWithValidDataUrl = sanitizeProjectItem({
+    ...PROJECTS[0],
+    image: validLongBase64,
+  });
+  assert.equal(projectWithValidDataUrl.image, validLongBase64);
 
   const skillCat = sanitizeSkillCategory({
     ...SKILL_CATEGORIES[0],
@@ -122,9 +135,11 @@ test('validateUploadFile restricts MIME types and size limits per upload kind', 
   assert.equal(validateUploadFile({ name: 'hack.exe', type: 'application/x-msdownload', size: 1024 }, 'resume').valid, false);
   assert.equal(validateUploadFile({ name: 'demo.mp4', type: 'video/mp4', size: 5 * 1024 * 1024 }, 'blog').valid, true);
   assert.equal(validateUploadFile({ name: 'huge.mp4', type: 'video/mp4', size: 35 * 1024 * 1024 }, 'blog').valid, false);
+  assert.equal(validateUploadFile({ name: 'arch.png', type: 'image/png', size: 1024 * 1024 }, 'project').valid, true);
+  assert.equal(validateUploadFile({ name: 'clip.mp4', type: 'video/mp4', size: 1024 }, 'project').valid, false);
 });
 
-test('sortByOrder and filterPublicItems keep published items ordered correctly', () => {
+test('sortByOrder, sortBlogPostsNewestFirst, and filterPublicItems keep items ordered correctly', () => {
   const ordered = sortByOrder([
     { id: 'b', order: 2, visibility: 'public' as const },
     { id: 'a', order: 0, visibility: 'draft' as const },
@@ -134,6 +149,16 @@ test('sortByOrder and filterPublicItems keep published items ordered correctly',
 
   const pub = filterPublicItems(ordered);
   assert.deepEqual(pub.map((x) => x.id), ['c', 'b']);
+
+  const postsOrdered = sortBlogPostsNewestFirst([
+    { ...BLOG_POSTS[0], id: 'post-1', order: 0 },
+    { ...BLOG_POSTS[1], id: 'post-1797272530000', order: 0 },
+    { ...BLOG_POSTS[2], id: 'post-1797272540000', order: -1 },
+  ]);
+  assert.deepEqual(
+    postsOrdered.map((p) => p.id),
+    ['post-1797272540000', 'post-1797272530000', 'post-1'],
+  );
 });
 
 test('splitLines and normalizeStringList trim blanks cleanly', () => {
@@ -149,4 +174,50 @@ test('isAuthorizedAdminEmail and isSafeDataUrl validate admin emails and safe im
   assert.equal(isSafeDataUrl('data:image/png;base64,iVBORw0KGgo='), true);
   assert.equal(isSafeDataUrl('data:application/pdf;base64,JVBERi0xLjQ='), true);
   assert.equal(isSafeDataUrl('data:text/html;base64,PHNjcmlwdD4='), false);
+});
+
+test('non-destructive merge and default restore preserve custom posts and respect deleted IDs', () => {
+  const customPost = {
+    ...BLOG_POSTS[0],
+    id: 'post-custom-1799999999999',
+    title: 'My Production Post',
+    views: 15,
+    likes: 3,
+    order: -5,
+  };
+  const mergedPosts = mergeCollectionItems(
+    [customPost, { ...BLOG_POSTS[0], views: 10, likes: 2 }],
+    [{ ...BLOG_POSTS[0], views: 25, likes: 1 }, BLOG_POSTS[1]],
+    [BLOG_POSTS[1].id],
+    true,
+  );
+  assert.equal(mergedPosts.some((p) => p.id === customPost.id), true);
+  assert.equal(mergedPosts.some((p) => p.id === BLOG_POSTS[1].id), false);
+  const starterPost = mergedPosts.find((p) => p.id === BLOG_POSTS[0].id);
+  assert.equal(starterPost?.views, 25);
+  assert.equal(starterPost?.likes, 2);
+
+  const restored = restoreMissingDefaultsPreservingCustom([customPost], BLOG_POSTS, true);
+  assert.equal(restored.some((p) => p.id === customPost.id), true);
+  assert.equal(restored.length, BLOG_POSTS.length + 1);
+
+  const baseContent = {
+    settings: DEFAULT_SITE_SETTINGS,
+    navItems: [],
+    heroStats: [],
+    heroStackTiles: [],
+    educationItems: [],
+    trainingCourses: [],
+    experiences: [],
+    projects: [],
+    skillCategories: [],
+    blogPosts: [customPost],
+  };
+  const mergedContent = mergePortfolioContentNonDestructive(
+    baseContent,
+    { ...baseContent, projects: [PROJECTS[0]], blogPosts: [BLOG_POSTS[0]] },
+    {},
+  );
+  assert.equal(mergedContent.blogPosts.length, 2);
+  assert.equal(mergedContent.projects.length, 1);
 });

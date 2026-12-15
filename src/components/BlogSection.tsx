@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -18,6 +18,7 @@ import {
   incrementBlogPostView,
   toggleBlogPostLike,
 } from '../services/portfolioService';
+import { sortBlogPostsNewestFirst } from '../utils/cmsValidation';
 import blogHeroPortrait from '../assets/images/blog_hero_portrait_1797272530445.jpg';
 
 interface BlogSectionProps {
@@ -79,17 +80,25 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
   const [commentSubmitting, setCommentSubmitting] = useState<Record<string, boolean>>({});
   const [commentError, setCommentError] = useState<Record<string, string | null>>({});
 
+  const POSTS_PER_PAGE = 12;
+  const [displayLimit, setDisplayLimit] = useState<number>(POSTS_PER_PAGE);
+  const fetchedCommentsForIdsRef = useRef<Set<string>>(new Set());
   const recordedViewsRef = useRef<Set<string>>(new Set());
 
-  const visiblePosts = blogPosts;
+  const visiblePosts = useMemo(() => sortBlogPostsNewestFirst(blogPosts), [blogPosts]);
+  const displayedPosts = useMemo(
+    () => visiblePosts.slice(0, displayLimit),
+    [visiblePosts, displayLimit],
+  );
+  const hasMorePosts = visiblePosts.length > displayedPosts.length;
 
   // Record 1 view per post per browser session when rendered in the feed
   useEffect(() => {
-    if (typeof window === 'undefined' || visiblePosts.length === 0) return;
+    if (typeof window === 'undefined' || displayedPosts.length === 0) return;
     const alreadyViewed = readStorageIdList(window.sessionStorage, VIEWED_SESSION_KEY);
     const newlyViewed: string[] = [];
 
-    visiblePosts.forEach((post) => {
+    displayedPosts.forEach((post) => {
       if (recordedViewsRef.current.has(post.id) || alreadyViewed.includes(post.id)) {
         return;
       }
@@ -111,28 +120,37 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
         return next;
       });
     }
-  }, [visiblePosts]);
+  }, [displayedPosts]);
 
-  // Fetch comments for visible posts
+  // Fetch comments incrementally only for displayed posts (scales cleanly to thousands of posts)
   useEffect(() => {
-    if (visiblePosts.length === 0) return;
+    const missingIds = displayedPosts
+      .map((p) => p.id)
+      .filter((id) => !fetchedCommentsForIdsRef.current.has(id));
+    if (missingIds.length === 0) return;
     let active = true;
-    const postIds = visiblePosts.map((p) => p.id);
-    fetchBlogComments(postIds)
-      .then((all) => {
+    missingIds.forEach((id) => fetchedCommentsForIdsRef.current.add(id));
+    fetchBlogComments(missingIds)
+      .then((fetched) => {
         if (!active) return;
-        const grouped: Record<string, BlogComment[]> = {};
-        for (const comment of all) {
-          if (!grouped[comment.postId]) grouped[comment.postId] = [];
-          grouped[comment.postId].push(comment);
-        }
-        setCommentsByPost(grouped);
+        setCommentsByPost((prev) => {
+          const next = { ...prev };
+          for (const comment of fetched) {
+            const existing = next[comment.postId] || [];
+            if (!existing.some((c) => c.id === comment.id)) {
+              next[comment.postId] = [...existing, comment];
+            }
+          }
+          return next;
+        });
       })
-      .catch(() => {});
+      .catch(() => {
+        missingIds.forEach((id) => fetchedCommentsForIdsRef.current.delete(id));
+      });
     return () => {
       active = false;
     };
-  }, [visiblePosts]);
+  }, [displayedPosts]);
 
   useEffect(() => {
     if (!activePost) return;
@@ -377,7 +395,7 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
           </div>
         ) : (
           <div className="mt-8 space-y-6">
-            {visiblePosts.map((post) => {
+            {displayedPosts.map((post) => {
               const isLiked = likedIds.includes(post.id);
               const viewCount = getViews(post);
               const likeCount = getLikes(post);
@@ -539,6 +557,20 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
                 </article>
               );
             })}
+
+            {hasMorePosts && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDisplayLimit((prev) => prev + POSTS_PER_PAGE)}
+                  className="inline-flex items-center gap-2 rounded-full border border-sky-400/35 bg-sky-500/15 px-6 py-2.5 text-xs font-semibold text-sky-200 transition-colors hover:bg-sky-500/25 hover:text-white cursor-pointer sm:text-sm"
+                >
+                  <span>
+                    Load Older Posts ({visiblePosts.length - displayedPosts.length} more)
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

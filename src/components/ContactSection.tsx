@@ -82,22 +82,22 @@ export function ContactSection() {
   return (
     <section
       id="contact"
-      className="border-t border-white/10 bg-[#09153f] py-20 sm:py-24"
+      className="border-t border-white/10 bg-[#09153f] py-9 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <p className="text-sm font-semibold tracking-wide text-sky-400">
             {settings.contactEyebrow}
           </p>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl text-balance">
+          <h2 className="mt-2 text-[17px] font-bold tracking-tight text-white leading-snug sm:text-3xl lg:text-4xl text-balance">
             {settings.contactTitle}
           </h2>
-          <p className="mt-3 text-base text-slate-300">
+          <p className="mt-2 text-sm text-slate-300 sm:mt-3 sm:text-base">
             {settings.contactSubtitle}
           </p>
         </div>
 
-        <div className="mt-10 grid grid-cols-1 items-stretch gap-8 lg:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 items-stretch gap-6 sm:mt-10 sm:gap-8 lg:grid-cols-2">
           {/* Direct Contact Details */}
           <div className="flex h-full flex-col justify-between rounded-2xl border border-white/10 bg-[#0b1947]/85 p-6 sm:p-8">
             <div className="space-y-4">

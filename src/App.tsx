@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { Shield } from 'lucide-react';
 import { NavSectionId } from './data/resumeData';
 import { PortfolioProvider, usePortfolio } from './context/PortfolioContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -278,20 +277,6 @@ function PortfolioShell() {
             >
               {settings.footerResumeLabel}
             </a>
-            <button
-              type="button"
-              onClick={() => {
-                setViewMode('admin');
-                if (window.location.pathname !== '/admin') {
-                  window.history.pushState(null, '', '/admin');
-                }
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition-colors hover:border-sky-400/50 hover:text-white cursor-pointer"
-            >
-              <Shield className="h-3 w-3 text-sky-400" aria-hidden="true" />
-              <span>Admin Panel</span>
-            </button>
           </div>
         </div>
       </footer>

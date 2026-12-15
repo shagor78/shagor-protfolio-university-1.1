@@ -35,26 +35,43 @@ export function AboutSection() {
   return (
     <section
       id="about"
-      className="border-t border-white/10 bg-[#071133] py-20 sm:py-24"
+      className="border-t border-white/10 bg-[#071133] py-8 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
+        <div className="grid grid-cols-1 gap-6 sm:gap-10 lg:grid-cols-12 lg:items-start">
           {/* Narrative Bio & Goal */}
           <div className={showRightCard ? 'lg:col-span-7' : 'lg:col-span-12'}>
             <p className="text-sm font-semibold tracking-wide text-sky-400">
               {settings.aboutEyebrow}
             </p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl text-balance">
+            <h2 className="mt-2 hidden text-[17px] font-bold tracking-tight text-white leading-snug sm:block sm:text-3xl lg:text-4xl text-balance">
               {settings.aboutTitle}
             </h2>
 
-            <div className="mt-6 space-y-4 text-[15px] leading-relaxed text-slate-300 sm:text-base">
+            <div className="mt-2.5 space-y-3 text-[13.5px] leading-relaxed text-slate-300 sm:mt-6 sm:space-y-4 sm:text-base">
               {settings.aboutParagraphs.map((paragraph, index) => (
-                <p key={index}>{paragraph}</p>
+                <p key={index} className={index > 0 ? 'hidden sm:block' : undefined}>
+                  {paragraph}
+                </p>
               ))}
             </div>
 
-            <div className="mt-6 rounded-2xl border border-sky-400/20 bg-[#0b1947]/80 p-5">
+            {/* Mobile compact single-line My Goal */}
+            {settings.aboutGoalText && (
+              <div
+                title={settings.aboutGoalText}
+                className="mt-3 flex items-center gap-1.5 text-[11.5px] text-slate-300 sm:hidden"
+              >
+                <Target className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
+                <span className="shrink-0 font-semibold text-sky-300">
+                  {settings.aboutGoalTitle}:
+                </span>
+                <span className="min-w-0 truncate">{settings.aboutGoalText}</span>
+              </div>
+            )}
+
+            {/* Desktop & Tablet My Goal Card */}
+            <div className="mt-6 hidden rounded-2xl border border-sky-400/20 bg-[#0b1947]/80 p-5 sm:block">
               <div className="flex items-start gap-3.5">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-400/25 bg-sky-500/15">
                   <Target className="h-5 w-5 text-sky-400" aria-hidden="true" />

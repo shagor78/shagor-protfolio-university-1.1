@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +17,8 @@ const ADMIN_EMAILS = ['infopersonal.wrok@gmail.com', 'shagor.cst@gmail.com'];
 const PORT = Number(process.env.PORT) || 3000;
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface FirebaseAppletConfig {
   projectId: string;
@@ -51,6 +54,7 @@ const ALLOWED_KINDS: Record<string, string[]> = {
   resume: ['application/pdf'],
   certificate: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml', 'application/pdf'],
   blog: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'],
+  project: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'image/svg+xml'],
   general: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml', 'application/pdf'],
 };
 
@@ -67,25 +71,104 @@ function sanitizeOriginalFilename(raw: string, fallbackExt: string): string {
   return base.includes('.') ? base : `${base}${fallbackExt}`;
 }
 
-async function verifyAdminRequest(req: Request): Promise<boolean> {
+interface AdminSessionPayload {
+  role: 'admin';
+  username: string;
+  exp: number;
+}
+
+function issueAdminSessionToken(username: string): string {
+  const payload: AdminSessionPayload = {
+    role: 'admin',
+    username,
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('hex');
+  return `${encoded}.${signature}`;
+}
+
+function verifyAdminSessionToken(token: string): AdminSessionPayload | null {
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+  const encoded = token.slice(0, dotIdx);
+  const sigHex = token.slice(dotIdx + 1);
+  if (!encoded || !sigHex || sigHex.length !== 64) return null;
+  try {
+    const expectedHex = crypto
+      .createHmac('sha256', SESSION_SECRET)
+      .update(encoded)
+      .digest('hex');
+    const actualBuf = Buffer.from(sigHex, 'hex');
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (actualBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(actualBuf, expectedBuf)) {
+      return null;
+    }
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Partial<AdminSessionPayload>;
+    if (
+      decoded.role !== 'admin' ||
+      typeof decoded.username !== 'string' ||
+      typeof decoded.exp !== 'number' ||
+      decoded.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return decoded as AdminSessionPayload;
+  } catch {
+    return null;
+  }
+}
+
+function constantTimeStringEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+async function verifyAdminAuth(req: Request): Promise<{
+  authorized: boolean;
+  method?: 'password' | 'firebase';
+  username?: string;
+}> {
   const authHeader = req.headers.authorization || '';
   if (!authHeader.startsWith('Bearer ')) {
-    return false;
+    return { authorized: false };
   }
   const token = authHeader.slice(7).trim();
   if (!token) {
-    return false;
+    return { authorized: false };
   }
+
+  const sessionPayload = verifyAdminSessionToken(token);
+  if (sessionPayload) {
+    return {
+      authorized: true,
+      method: 'password',
+      username: sessionPayload.username,
+    };
+  }
+
   try {
     const decoded = await adminAuth.verifyIdToken(token);
-    return Boolean(
+    const allowed = Boolean(
       decoded.email_verified &&
       decoded.email &&
-      ADMIN_EMAILS.some((allowed) => allowed.toLowerCase() === decoded.email!.toLowerCase()),
+      ADMIN_EMAILS.some((email) => email.toLowerCase() === decoded.email!.toLowerCase()),
     );
+    return allowed
+      ? { authorized: true, method: 'firebase', username: decoded.email || 'admin' }
+      : { authorized: false };
   } catch {
-    return false;
+    return { authorized: false };
   }
+}
+
+async function verifyAdminRequest(req: Request): Promise<boolean> {
+  const result = await verifyAdminAuth(req);
+  return result.authorized;
 }
 
 function handleRouteError(res: Response, err: unknown, fallbackMsg: string): void {
@@ -99,7 +182,7 @@ function handleRouteError(res: Response, err: unknown, fallbackMsg: string): voi
 
 async function startServer() {
   const app = express();
-  const jsonParser = express.json({ limit: '2mb' });
+  const jsonParser = express.json({ limit: '15mb' });
 
   app.use(
     '/uploads',
@@ -115,6 +198,141 @@ async function startServer() {
     },
     express.static(UPLOADS_DIR, { maxAge: '7d' }),
   );
+
+  // Admin Username/Password Authentication & Credentials API
+  app.get('/api/auth/status', (_req: Request, res: Response) => {
+    const envPassword = (process.env.ADMIN_PASSWORD || '').trim();
+    const hasDbCreds = localDb.hasAdminCredentials();
+    res.json({
+      backend: 'express',
+      hasCustomCredentials: hasDbCreds || envPassword.length > 0,
+      envConfigured: envPassword.length > 0,
+    });
+  });
+
+  app.get('/api/auth/session', async (req: Request, res: Response) => {
+    const authResult = await verifyAdminAuth(req);
+    if (!authResult.authorized) {
+      res.status(401).json({ authenticated: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      method: authResult.method,
+      username: authResult.username || localDb.getAdminUsername() || 'admin',
+    });
+  });
+
+  app.post('/api/auth/setup', jsonParser, (req: Request, res: Response) => {
+    try {
+      const envPassword = (process.env.ADMIN_PASSWORD || '').trim();
+      if (envPassword || localDb.hasAdminCredentials()) {
+        res.status(403).json({
+          error: 'Admin credentials are already configured. Sign in or update them inside the Admin Panel.',
+        });
+        return;
+      }
+      const body = (req.body || {}) as { username?: string; password?: string };
+      const saved = localDb.setAdminCredentials(body.username || '', body.password || '');
+      const token = issueAdminSessionToken(saved.username);
+      res.status(201).json({
+        ok: true,
+        token,
+        username: saved.username,
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to set up admin login credentials.');
+    }
+  });
+
+  app.post('/api/auth/login', jsonParser, (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as { username?: string; password?: string };
+      const username = String(body.username || '').trim();
+      const password = String(body.password || '');
+      if (!username || !password) {
+        res.status(400).json({ error: 'Username and password are required.' });
+        return;
+      }
+
+      const dbVerify = localDb.verifyAdminCredentials(username, password);
+      if (dbVerify.valid && dbVerify.username) {
+        const token = issueAdminSessionToken(dbVerify.username);
+        res.json({ ok: true, token, username: dbVerify.username });
+        return;
+      }
+
+      const envPassword = (process.env.ADMIN_PASSWORD || '').trim();
+      const envUsername = (process.env.ADMIN_USERNAME || 'shagor.cst@gmail.com').trim();
+      if (
+        envPassword &&
+        username.toLowerCase() === envUsername.toLowerCase() &&
+        constantTimeStringEqual(password, envPassword)
+      ) {
+        const token = issueAdminSessionToken(envUsername);
+        res.json({ ok: true, token, username: envUsername });
+        return;
+      }
+
+      if (!localDb.hasAdminCredentials() && !envPassword) {
+        res.status(401).json({
+          error: 'No custom username/password has been set yet. Use First-Time Setup below or Sign in with Google.',
+        });
+        return;
+      }
+
+      res.status(401).json({ error: 'Invalid username or password.' });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to authenticate admin.');
+    }
+  });
+
+  app.put('/api/auth/credentials', jsonParser, async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyAdminAuth(req);
+      if (!authResult.authorized) {
+        res.status(401).json({ error: 'Administrator sign-in is required.' });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        currentPassword?: string;
+        newUsername?: string;
+        newPassword?: string;
+      };
+      const newUsername = String(body.newUsername || '').trim();
+      const newPassword = String(body.newPassword || '');
+      const currentPassword = String(body.currentPassword || '');
+
+      const hasDbCreds = localDb.hasAdminCredentials();
+      const envPassword = (process.env.ADMIN_PASSWORD || '').trim();
+
+      if (authResult.method === 'password' && (hasDbCreds || envPassword)) {
+        if (!currentPassword) {
+          res.status(400).json({ error: 'Please enter your current password to confirm this change.' });
+          return;
+        }
+        const currentUsername = authResult.username || localDb.getAdminUsername() || '';
+        const matchesDb = hasDbCreds && localDb.verifyAdminCredentials(currentUsername, currentPassword).valid;
+        const matchesEnv = Boolean(envPassword && constantTimeStringEqual(currentPassword, envPassword));
+        if (!matchesDb && !matchesEnv) {
+          res.status(403).json({ error: 'Current password is incorrect.' });
+          return;
+        }
+      }
+
+      const saved = localDb.setAdminCredentials(newUsername, newPassword);
+      const token = issueAdminSessionToken(saved.username);
+      res.json({
+        ok: true,
+        token,
+        username: saved.username,
+        updatedAt: saved.updatedAt,
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to update admin username and password.');
+    }
+  });
 
   // Portfolio Database API (Local Persistent Storage)
   app.get('/api/portfolio', async (req: Request, res: Response) => {
@@ -138,6 +356,49 @@ async function startServer() {
       res.json({ ok: true, ...localDb.getPortfolioContent(true) });
     } catch (err) {
       handleRouteError(res, err, 'Failed to restore default portfolio content.');
+    }
+  });
+
+  app.get('/api/portfolio/backup', async (req: Request, res: Response) => {
+    try {
+      const authorized = await verifyAdminRequest(req);
+      if (!authorized) {
+        res.status(401).json({ error: 'Administrator sign-in is required.' });
+        return;
+      }
+      const snapshot = localDb.getPortfolioContent(true);
+      const comments = localDb.listBlogComments(undefined, true);
+      res.json({
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        content: snapshot.content,
+        blogComments: comments,
+      });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to export portfolio backup.');
+    }
+  });
+
+  app.post('/api/portfolio/sync', jsonParser, async (req: Request, res: Response) => {
+    try {
+      const authorized = await verifyAdminRequest(req);
+      if (!authorized) {
+        res.status(401).json({ error: 'Administrator sign-in is required.' });
+        return;
+      }
+      const body = (req.body || {}) as {
+        content?: Record<string, unknown>;
+        blogComments?: Array<Record<string, unknown>>;
+        mode?: 'merge' | 'replace';
+      };
+      localDb.syncFromRemoteContent({
+        content: body.content as never,
+        blogComments: body.blogComments as never,
+        mode: body.mode === 'replace' ? 'replace' : 'merge',
+      });
+      res.json({ ok: true, ...localDb.getPortfolioContent(true) });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to sync portfolio backup.');
     }
   });
 

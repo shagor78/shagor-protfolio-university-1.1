@@ -68,7 +68,7 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
   return (
     <section
       id="home"
-      className="hero-cosmic-bg relative overflow-x-clip overflow-y-visible pt-3 pb-8 sm:pt-5 sm:pb-10 lg:flex lg:min-h-[clamp(620px,calc(100vh-115px),785px)] lg:flex-col lg:pt-0 lg:pb-6"
+      className="hero-cosmic-bg relative overflow-x-clip overflow-y-visible pt-2 pb-4 sm:pt-5 sm:pb-10 lg:flex lg:min-h-[clamp(620px,calc(100vh-115px),785px)] lg:flex-col lg:pt-0 lg:pb-6"
     >
       {/* Subtle Cosmic Starfield Particles */}
       <div
@@ -93,7 +93,7 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
       </div>
 
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#071133] via-[#0c1d59]/45 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#071133] via-[#0c1d59]/45 to-transparent sm:h-24"
         aria-hidden="true"
       />
 
@@ -158,7 +158,7 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
             {/* Primary & Secondary CTAs (glow follows mouse hover/focus) */}
             <div
               onMouseLeave={() => setHoveredCta(null)}
-              className="mt-7 flex flex-wrap items-center gap-3 sm:mt-8 sm:gap-3.5 xl:mt-9"
+              className="mt-6 flex max-w-full flex-nowrap items-center gap-1 min-[375px]:gap-1.5 sm:mt-8 sm:flex-wrap sm:gap-3.5 xl:mt-9"
             >
               <button
                 type="button"
@@ -166,18 +166,18 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
                 onMouseEnter={() => setHoveredCta('projects')}
                 onFocus={() => setHoveredCta('projects')}
                 onBlur={() => setHoveredCta(null)}
-                className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 py-3 text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 sm:px-6 sm:py-3.5 sm:text-[15px] cursor-pointer ${
+                className={`inline-flex min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2 text-[9.5px] font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 min-[375px]:gap-1 min-[375px]:px-2.5 min-[375px]:text-[10.5px] min-[410px]:px-3 min-[410px]:text-[11.5px] sm:gap-2 sm:px-6 sm:py-3.5 sm:text-[15px] cursor-pointer ${
                   highlightedCta === 'projects'
                     ? 'cta-primary-glow border border-transparent'
                     : 'border border-white/35 bg-white/5 backdrop-blur-sm hover:border-sky-300/70'
                 }`}
               >
                 <Send
-                  className={`h-4 w-4 shrink-0 ${highlightedCta === 'projects' ? 'text-white' : 'text-sky-300'}`}
+                  className={`h-2.5 w-2.5 shrink-0 min-[375px]:h-3 min-[375px]:w-3 sm:h-4 sm:w-4 ${highlightedCta === 'projects' ? 'text-white' : 'text-sky-300'}`}
                   aria-hidden="true"
                 />
                 <span>{settings.heroPrimaryCta}</span>
-                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <ArrowRight className="h-2.5 w-2.5 shrink-0 min-[375px]:h-3 min-[375px]:w-3 sm:h-4 sm:w-4" aria-hidden="true" />
               </button>
 
               <button
@@ -186,14 +186,14 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
                 onMouseEnter={() => setHoveredCta('contact')}
                 onFocus={() => setHoveredCta('contact')}
                 onBlur={() => setHoveredCta(null)}
-                className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 py-3 text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 sm:py-3.5 sm:text-[15px] cursor-pointer ${
+                className={`inline-flex min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2 text-[9.5px] font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 min-[375px]:gap-1.5 min-[375px]:px-2.5 min-[375px]:text-[10.5px] min-[410px]:px-3 min-[410px]:text-[11.5px] sm:gap-2 sm:px-5 sm:py-3.5 sm:text-[15px] cursor-pointer ${
                   highlightedCta === 'contact'
                     ? 'cta-primary-glow border border-transparent'
                     : 'border border-white/35 bg-white/5 backdrop-blur-sm hover:border-sky-300/70'
                 }`}
               >
                 <Mail
-                  className={`h-4 w-4 shrink-0 ${highlightedCta === 'contact' ? 'text-white' : 'text-sky-300'}`}
+                  className={`h-2.5 w-2.5 shrink-0 min-[375px]:h-3 min-[375px]:w-3 sm:h-4 sm:w-4 ${highlightedCta === 'contact' ? 'text-white' : 'text-sky-300'}`}
                   aria-hidden="true"
                 />
                 <span>{settings.heroSecondaryCta}</span>
@@ -205,14 +205,14 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
                 onMouseEnter={() => setHoveredCta('resume')}
                 onFocus={() => setHoveredCta('resume')}
                 onBlur={() => setHoveredCta(null)}
-                className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 py-3 text-sm font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 sm:py-3.5 sm:text-[15px] cursor-pointer ${
+                className={`inline-flex min-w-0 items-center justify-center gap-1 whitespace-nowrap rounded-full px-2 py-2 text-[9.5px] font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 min-[375px]:gap-1.5 min-[375px]:px-2.5 min-[375px]:text-[10.5px] min-[410px]:px-3 min-[410px]:text-[11.5px] sm:gap-2 sm:px-5 sm:py-3.5 sm:text-[15px] cursor-pointer ${
                   highlightedCta === 'resume'
                     ? 'cta-primary-glow border border-transparent'
                     : 'border border-white/35 bg-white/5 backdrop-blur-sm hover:border-sky-300/70'
                 }`}
               >
                 <FileText
-                  className={`h-4 w-4 shrink-0 ${highlightedCta === 'resume' ? 'text-white' : 'text-sky-300'}`}
+                  className={`h-2.5 w-2.5 shrink-0 min-[375px]:h-3 min-[375px]:w-3 sm:h-4 sm:w-4 ${highlightedCta === 'resume' ? 'text-white' : 'text-sky-300'}`}
                   aria-hidden="true"
                 />
                 <span>{settings.heroResumeCta}</span>
@@ -229,9 +229,9 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
           </div>
         </div>
 
-        {/* Full-Width Bottom KPI Strip */}
+        {/* Full-Width Bottom KPI Strip (Tablet & Desktop only; hidden on mobile) */}
         {heroStats.length > 0 && (
-          <div className="glass-kpi-bar relative z-20 mt-8 rounded-2xl px-2 py-2.5 sm:mt-10 lg:mt-4 sm:px-3 sm:py-3.5">
+          <div className="glass-kpi-bar relative z-20 mt-8 hidden rounded-2xl px-2 py-2.5 sm:mt-10 sm:block sm:px-3 sm:py-3.5 lg:mt-4">
             <div className="grid grid-cols-1 divide-y divide-white/15 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
               {heroStats.map((stat) => (
                 <div

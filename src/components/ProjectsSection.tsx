@@ -14,14 +14,14 @@ export function ProjectsSection() {
   return (
     <section
       id="projects"
-      className="border-t border-white/10 bg-[#071133] py-20 sm:py-24"
+      className="border-t border-white/10 bg-[#071133] py-9 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <p className="text-sm font-semibold tracking-wide text-sky-400">
             {settings.projectsEyebrow}
           </p>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl text-balance">
+          <h2 className="mt-2 text-[17px] font-bold tracking-tight text-white leading-snug sm:text-3xl lg:text-4xl text-balance">
             {settings.projectsTitle}
           </h2>
         </div>
@@ -34,7 +34,7 @@ export function ProjectsSection() {
         ) : (
           <div
             data-testid="projects-grid"
-            className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+            className="mt-6 grid grid-cols-1 gap-5 sm:mt-10 sm:gap-6 md:grid-cols-2 lg:grid-cols-3"
           >
             {projects.map((project) => (
               <article

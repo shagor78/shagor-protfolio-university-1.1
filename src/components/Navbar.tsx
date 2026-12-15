@@ -175,10 +175,10 @@ export function Navbar({ activeSection, onNavigate, theme, onThemeChange }: Navb
         </div>
       </div>
 
-      {/* Mobile Inline Navigation Row (Home, About, Experience, Contact) */}
+      {/* Mobile Inline Navigation Row (Home, About, Experience, Skills, Contact) */}
       <nav
         aria-label="Mobile navigation"
-        className="mobile-subnav-bar flex items-center justify-around gap-1 border-t border-white/10 px-2 py-2 lg:hidden"
+        className="mobile-subnav-bar flex items-center justify-between gap-0.5 border-t border-white/10 px-2 py-2 sm:justify-around sm:gap-1 lg:hidden"
       >
         {mobileLinks.map((item) => {
           const sectionId = resolveSectionId(item.target);
@@ -192,7 +192,7 @@ export function Navbar({ activeSection, onNavigate, theme, onThemeChange }: Navb
               rel={external ? 'noopener noreferrer' : undefined}
               onClick={(e) => handleLinkClick(e, item)}
               aria-current={isActive ? 'page' : undefined}
-              className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 sm:px-4 sm:text-sm ${
+              className={`whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 min-[390px]:px-2.5 min-[390px]:text-xs sm:px-4 sm:py-1.5 sm:text-sm ${
                 isActive
                   ? 'nav-active-glow font-semibold text-white'
                   : 'text-slate-200/90 hover:bg-white/10 hover:text-white'

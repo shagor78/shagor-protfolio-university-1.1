@@ -206,7 +206,7 @@
         "category": { "type": "string", "minLength": 1, "maxLength": 80 },
         "summary": { "type": "string", "minLength": 1, "maxLength": 1200 },
         "impact": { "type": "string", "minLength": 1, "maxLength": 500 },
-        "image": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "image": { "type": "string", "minLength": 0, "maxLength": 750000 },
         "repoUrl": { "type": "string", "minLength": 0, "maxLength": 400 },
         "stack": { "type": "array" },
         "architectureHighlights": { "type": "array" },

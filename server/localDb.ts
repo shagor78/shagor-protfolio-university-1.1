@@ -21,6 +21,7 @@ import {
 import {
   filterPublicItems,
   isValidDocumentId,
+  mergePortfolioContentNonDestructive,
   sanitizeBlogPost,
   sanitizeEducationItem,
   sanitizeExperienceItem,
@@ -31,6 +32,7 @@ import {
   sanitizeSiteSettings,
   sanitizeSkillCategory,
   sanitizeTrainingCourse,
+  sortBlogPostsNewestFirst,
   sortByOrder,
 } from '../src/utils/cmsValidation.ts';
 
@@ -57,12 +59,42 @@ export const ALLOWED_CMS_COLLECTIONS: ReadonlySet<string> = new Set<CmsCollectio
   'blogPosts',
 ]);
 
+export interface AdminCredentialsRecord {
+  username: string;
+  passwordHash: string;
+  updatedAt: string;
+}
+
 export interface LocalPortfolioDatabase {
   version: number;
   updatedAt: string;
   content: PortfolioContent;
   blogComments: BlogComment[];
   contactMessages: ContactMessageItem[];
+  adminCredentials?: AdminCredentialsRecord | null;
+  deletedDocIds?: Partial<Record<CmsCollectionName, string[]>>;
+}
+
+const ADMIN_USERNAME_REGEX = /^[a-zA-Z0-9._@+\-]{3,80}$/;
+
+export function hashAdminPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export function verifyAdminPasswordHash(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const expected = Buffer.from(expectedHex, 'hex');
+    const actual = crypto.scryptSync(password, salt, expected.length);
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+  } catch {
+    return false;
+  }
 }
 
 export class DbValidationError extends Error {
@@ -181,12 +213,12 @@ function normalizeDatabase(raw: Partial<LocalPortfolioDatabase> | null | undefin
       'skill',
     ),
     blogPosts: Array.isArray(rawContent.blogPosts)
-      ? sortByOrder(
+      ? sortBlogPostsNewestFirst(
           rawContent.blogPosts
             .filter((entry): entry is BlogPost => Boolean(entry && typeof entry === 'object'))
             .map((entry, idx) => normalizeBlogPostRecord(entry, idx)),
         )
-      : defaults.blogPosts,
+      : sortBlogPostsNewestFirst(defaults.blogPosts),
   };
 
   const contactMessages: ContactMessageItem[] = Array.isArray(raw?.contactMessages)
@@ -216,12 +248,43 @@ function normalizeDatabase(raw: Partial<LocalPortfolioDatabase> | null | undefin
         }))
     : [];
 
+  const adminCredentials: AdminCredentialsRecord | null =
+    raw?.adminCredentials &&
+    typeof raw.adminCredentials === 'object' &&
+    typeof raw.adminCredentials.username === 'string' &&
+    typeof raw.adminCredentials.passwordHash === 'string' &&
+    ADMIN_USERNAME_REGEX.test(raw.adminCredentials.username.trim()) &&
+    raw.adminCredentials.passwordHash.includes(':')
+      ? {
+          username: raw.adminCredentials.username.trim(),
+          passwordHash: raw.adminCredentials.passwordHash,
+          updatedAt:
+            typeof raw.adminCredentials.updatedAt === 'string'
+              ? raw.adminCredentials.updatedAt
+              : new Date().toISOString(),
+        }
+      : null;
+
+  const deletedDocIds: Partial<Record<CmsCollectionName, string[]>> = {};
+  if (raw?.deletedDocIds && typeof raw.deletedDocIds === 'object') {
+    for (const col of ALLOWED_CMS_COLLECTIONS) {
+      const list = (raw.deletedDocIds as Record<string, unknown>)[col];
+      if (Array.isArray(list)) {
+        deletedDocIds[col as CmsCollectionName] = list
+          .filter((id): id is string => typeof id === 'string' && isValidDocumentId(id))
+          .slice(-1000);
+      }
+    }
+  }
+
   return {
     version: 1,
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
     content,
     blogComments,
     contactMessages,
+    adminCredentials,
+    deletedDocIds,
   };
 }
 
@@ -253,6 +316,7 @@ export function createLocalPortfolioDb(
       content: cloneDefaultContent(),
       blogComments: [],
       contactMessages: [],
+      adminCredentials: null,
     };
     writeAtomic(fresh);
     return fresh;
@@ -297,6 +361,7 @@ export function createLocalPortfolioDb(
       content: PortfolioContent;
       isSeeded: boolean;
       needsNavSeed: boolean;
+      deletedDocIds?: Partial<Record<CmsCollectionName, string[]>>;
     } {
       const db = readOrInitialize();
       if (includeDrafts) {
@@ -304,6 +369,7 @@ export function createLocalPortfolioDb(
           content: db.content,
           isSeeded: true,
           needsNavSeed: false,
+          deletedDocIds: db.deletedDocIds || {},
         };
       }
       return {
@@ -317,21 +383,74 @@ export function createLocalPortfolioDb(
           experiences: sortByOrder(filterPublicItems(db.content.experiences)),
           projects: sortByOrder(filterPublicItems(db.content.projects)),
           skillCategories: sortByOrder(filterPublicItems(db.content.skillCategories)),
-          blogPosts: sortByOrder(filterPublicItems(db.content.blogPosts)),
+          blogPosts: sortBlogPostsNewestFirst(filterPublicItems(db.content.blogPosts)),
         },
         isSeeded: true,
         needsNavSeed: false,
+        deletedDocIds: db.deletedDocIds || {},
       };
     },
 
     resetToDefaultPortfolio(): LocalPortfolioDatabase {
       const current = readOrInitialize();
+      const defaults = cloneDefaultContent();
+      // Non-destructive restore: re-adds any missing default items while preserving ALL custom blog posts, projects, certs & content
+      const restoredContent = mergePortfolioContentNonDestructive(current.content, defaults, {});
       const next: LocalPortfolioDatabase = {
         version: 1,
         updatedAt: new Date().toISOString(),
-        content: cloneDefaultContent(),
+        content: restoredContent,
         blogComments: current.blogComments,
         contactMessages: current.contactMessages,
+        adminCredentials: current.adminCredentials ?? null,
+        deletedDocIds: {},
+      };
+      writeAtomic(next);
+      return next;
+    },
+
+    syncFromRemoteContent(input: {
+      content?: Partial<PortfolioContent>;
+      blogComments?: BlogComment[];
+      mode?: 'merge' | 'replace';
+    }): LocalPortfolioDatabase {
+      const current = readOrInitialize();
+      const normalizedRemote = normalizeDatabase({
+        content: input.content as PortfolioContent | undefined,
+        blogComments: input.blogComments,
+      });
+
+      const mode = input.mode === 'replace' ? 'replace' : 'merge';
+      const nextContent =
+        mode === 'replace'
+          ? normalizedRemote.content
+          : mergePortfolioContentNonDestructive(
+              current.content,
+              normalizedRemote.content,
+              current.deletedDocIds || {},
+            );
+
+      const commentMap = new Map<string, BlogComment>();
+      if (mode === 'merge') {
+        for (const c of current.blogComments) {
+          commentMap.set(c.id, c);
+        }
+      }
+      for (const c of normalizedRemote.blogComments) {
+        if (!commentMap.has(c.id)) {
+          commentMap.set(c.id, c);
+        }
+      }
+      const mergedComments = Array.from(commentMap.values())
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        .slice(0, 25000);
+
+      const next: LocalPortfolioDatabase = {
+        ...current,
+        updatedAt: new Date().toISOString(),
+        content: nextContent,
+        blogComments: mergedComments,
+        deletedDocIds: mode === 'replace' ? {} : current.deletedDocIds || {},
       };
       writeAtomic(next);
       return next;
@@ -382,7 +501,15 @@ export function createLocalPortfolioDb(
           ? list.map((entry, idx) => (idx === existingIndex ? sanitized : entry))
           : [...list, sanitized];
 
-      contentMap[colName] = sortByOrder(updatedList);
+      contentMap[colName] =
+        colName === 'blogPosts'
+          ? (sortBlogPostsNewestFirst(updatedList as unknown as BlogPost[]) as unknown as Array<
+              Record<string, unknown> & { id: string; order?: number }
+            >)
+          : sortByOrder(updatedList);
+      if (db.deletedDocIds?.[colName]) {
+        db.deletedDocIds[colName] = db.deletedDocIds[colName]!.filter((deletedId) => deletedId !== id);
+      }
       db.updatedAt = new Date().toISOString();
       writeAtomic(db);
       return sanitized;
@@ -423,6 +550,11 @@ export function createLocalPortfolioDb(
         return false;
       }
       (db.content[colName] as Array<{ id: string }>) = filtered;
+      db.deletedDocIds = db.deletedDocIds || {};
+      const existingDeleted = db.deletedDocIds[colName] || [];
+      if (!existingDeleted.includes(id)) {
+        db.deletedDocIds[colName] = [...existingDeleted, id].slice(-1000);
+      }
       db.updatedAt = new Date().toISOString();
       writeAtomic(db);
       return true;
@@ -500,7 +632,7 @@ export function createLocalPortfolioDb(
         text,
         createdAt: new Date().toISOString(),
       };
-      db.blogComments = [created, ...db.blogComments].slice(0, 1000);
+      db.blogComments = [created, ...db.blogComments].slice(0, 25000);
       db.updatedAt = new Date().toISOString();
       writeAtomic(db);
       return created;
@@ -596,6 +728,55 @@ export function createLocalPortfolioDb(
       db.updatedAt = new Date().toISOString();
       writeAtomic(db);
       return true;
+    },
+
+    hasAdminCredentials(): boolean {
+      const db = readOrInitialize();
+      return Boolean(db.adminCredentials?.username && db.adminCredentials?.passwordHash);
+    },
+
+    getAdminUsername(): string | null {
+      const db = readOrInitialize();
+      return db.adminCredentials?.username || null;
+    },
+
+    setAdminCredentials(usernameInput: string, passwordInput: string): { username: string; updatedAt: string } {
+      const username = String(usernameInput || '').trim();
+      const password = String(passwordInput || '');
+      if (!ADMIN_USERNAME_REGEX.test(username)) {
+        throw new DbValidationError(
+          'Username must be 3–80 characters (letters, numbers, ., _, -, +, or @).',
+          400,
+        );
+      }
+      if (password.length < 8 || password.length > 128) {
+        throw new DbValidationError('Password must be 8–128 characters long.', 400);
+      }
+      const db = readOrInitialize();
+      const updatedAt = new Date().toISOString();
+      db.adminCredentials = {
+        username,
+        passwordHash: hashAdminPassword(password),
+        updatedAt,
+      };
+      db.updatedAt = updatedAt;
+      writeAtomic(db);
+      return { username, updatedAt };
+    },
+
+    verifyAdminCredentials(usernameInput: string, passwordInput: string): { valid: boolean; username: string | null } {
+      const db = readOrInitialize();
+      const stored = db.adminCredentials;
+      if (!stored) {
+        return { valid: false, username: null };
+      }
+      const normalizedInput = String(usernameInput || '').trim().toLowerCase();
+      const normalizedStored = stored.username.trim().toLowerCase();
+      if (!normalizedInput || normalizedInput !== normalizedStored) {
+        return { valid: false, username: null };
+      }
+      const valid = verifyAdminPasswordHash(String(passwordInput || ''), stored.passwordHash);
+      return { valid, username: valid ? stored.username : null };
     },
   };
 }

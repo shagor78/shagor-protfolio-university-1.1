@@ -13,10 +13,18 @@ import {
 } from '../data/resumeData';
 import { auth, googleAuthProvider } from '../firebase';
 import {
+  AdminAuthStatus,
   checkUserIsAdmin,
+  clearMemoryAdminSession,
+  fetchAdminAuthStatus,
   fetchPortfolioContent,
   seedDefaultPortfolioToFirestore,
+  setupInitialAdminCredentials,
+  signInAdminWithPassword,
+  updateAdminCredentials,
 } from '../services/portfolioService';
+
+export type AdminAuthMethod = 'password' | 'firebase-google' | 'firebase-password' | null;
 
 interface PortfolioContextValue {
   content: PortfolioContent;
@@ -25,9 +33,20 @@ interface PortfolioContextValue {
   isSeeded: boolean;
   authReady: boolean;
   user: User | null;
+  expressUsername: string | null;
   isAdmin: boolean;
+  authMethod: AdminAuthMethod;
+  authStatus: AdminAuthStatus;
   authError: string | null;
   signInAdmin: () => Promise<void>;
+  signInWithCredentials: (username: string, password: string) => Promise<void>;
+  setupFirstAdminCredentials: (username: string, password: string) => Promise<void>;
+  changeAdminCredentials: (input: {
+    currentPassword?: string;
+    newUsername: string;
+    newPassword: string;
+  }) => Promise<{ note: string; username: string }>;
+  refreshAuthStatus: () => Promise<void>;
   signOutAdmin: () => Promise<void>;
   refreshContent: () => Promise<void>;
   initializeSeedData: () => Promise<void>;
@@ -41,8 +60,27 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   const [isSeeded, setIsSeeded] = useState<boolean>(true);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [user, setUser] = useState<User | null>(null);
-  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [firebaseAdmin, setFirebaseAdmin] = useState<boolean>(false);
+  const [expressUsername, setExpressUsername] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<AdminAuthStatus>({
+    backend: 'firebase',
+    hasCustomCredentials: true,
+    envConfigured: false,
+  });
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const isAdmin = Boolean(expressUsername) || firebaseAdmin;
+
+  const authMethod: AdminAuthMethod = useMemo(() => {
+    if (expressUsername) return 'password';
+    if (firebaseAdmin && user) {
+      const hasPassword = user.providerData?.some((p) => p.providerId === 'password');
+      const hasGoogle = user.providerData?.some((p) => p.providerId === 'google.com');
+      if (hasPassword && !hasGoogle) return 'firebase-password';
+      return 'firebase-google';
+    }
+    return null;
+  }, [expressUsername, firebaseAdmin, user]);
 
   const loadContent = useCallback(async (adminFlag: boolean) => {
     setIsLoading(true);
@@ -59,29 +97,42 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshAuthStatus = useCallback(async () => {
+    try {
+      const status = await fetchAdminAuthStatus();
+      setAuthStatus(status);
+    } catch {
+      // Keep current status
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAuthStatus();
+  }, [refreshAuthStatus]);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthError(null);
       if (nextUser) {
         const adminStatus = await checkUserIsAdmin(nextUser);
-        setIsAdmin(adminStatus);
-        if (!adminStatus) {
+        setFirebaseAdmin(adminStatus);
+        if (!adminStatus && !expressUsername) {
           setAuthError(
             `Signed in as ${nextUser.email || 'unknown account'}, which does not have admin access.`,
           );
         }
         setAuthReady(true);
-        await loadContent(adminStatus);
+        await loadContent(adminStatus || Boolean(expressUsername));
       } else {
-        setIsAdmin(false);
+        setFirebaseAdmin(false);
         setAuthReady(true);
-        await loadContent(false);
+        await loadContent(Boolean(expressUsername));
       }
     });
 
     return () => unsubscribe();
-  }, [loadContent]);
+  }, [expressUsername, loadContent]);
 
   const signInAdmin = useCallback(async () => {
     setAuthError(null);
@@ -94,10 +145,67 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const signInWithCredentials = useCallback(
+    async (username: string, password: string) => {
+      setAuthError(null);
+      try {
+        const result = await signInAdminWithPassword(username, password);
+        if (result.mode === 'express') {
+          setExpressUsername(result.username);
+          await loadContent(true);
+        }
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Sign-in failed.';
+        setAuthError(msg);
+        throw error;
+      }
+    },
+    [loadContent],
+  );
+
+  const setupFirstAdminCredentials = useCallback(
+    async (username: string, password: string) => {
+      setAuthError(null);
+      try {
+        const result = await setupInitialAdminCredentials(username, password);
+        setExpressUsername(result.username);
+        await refreshAuthStatus();
+        await loadContent(true);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Failed to create admin login.';
+        setAuthError(msg);
+        throw error;
+      }
+    },
+    [loadContent, refreshAuthStatus],
+  );
+
+  const changeAdminCredentials = useCallback(
+    async (input: {
+      currentPassword?: string;
+      newUsername: string;
+      newPassword: string;
+    }) => {
+      const res = await updateAdminCredentials(input);
+      if (res.mode === 'express') {
+        setExpressUsername(res.username);
+      }
+      await refreshAuthStatus();
+      return { note: res.note, username: res.username };
+    },
+    [refreshAuthStatus],
+  );
+
   const signOutAdmin = useCallback(async () => {
-    await signOut(auth);
+    clearMemoryAdminSession();
+    setExpressUsername(null);
+    setFirebaseAdmin(false);
     setAuthError(null);
-  }, []);
+    if (auth.currentUser) {
+      await signOut(auth);
+    }
+    await loadContent(false);
+  }, [loadContent]);
 
   const refreshContent = useCallback(async () => {
     await loadContent(isAdmin);
@@ -131,9 +239,16 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       isSeeded,
       authReady,
       user,
+      expressUsername,
       isAdmin,
+      authMethod,
+      authStatus,
       authError,
       signInAdmin,
+      signInWithCredentials,
+      setupFirstAdminCredentials,
+      changeAdminCredentials,
+      refreshAuthStatus,
       signOutAdmin,
       refreshContent,
       initializeSeedData,
@@ -145,9 +260,16 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       isSeeded,
       authReady,
       user,
+      expressUsername,
       isAdmin,
+      authMethod,
+      authStatus,
       authError,
       signInAdmin,
+      signInWithCredentials,
+      setupFirstAdminCredentials,
+      changeAdminCredentials,
+      refreshAuthStatus,
       signOutAdmin,
       refreshContent,
       initializeSeedData,
@@ -164,3 +286,4 @@ export function usePortfolio(): PortfolioContextValue {
   }
   return ctx;
 }
+

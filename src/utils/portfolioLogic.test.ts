@@ -179,10 +179,10 @@ test('selectHeroOrbitTiles maps aws, kubernetes, docker, and terraform orbital s
   assert.equal(mapped[3].label, 'Terraform IaC');
 });
 
-test('selectMobileNavItems keeps only Home, About, Experience, and Contact in order', () => {
+test('selectMobileNavItems keeps Home, About, Experience, Skills, and Contact in order', () => {
   const mobileItems = selectMobileNavItems(NAV_ITEMS);
   assert.deepEqual(
     mobileItems.map((item) => item.id),
-    ['home', 'about', 'experience', 'contact'],
+    ['home', 'about', 'experience', 'skills', 'contact'],
   );
 });

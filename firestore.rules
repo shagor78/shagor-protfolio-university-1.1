@@ -221,7 +221,7 @@ service cloud.firestore {
         isStr(data.category, 1, 80) &&
         isStr(data.summary, 1, 1200) &&
         isStr(data.impact, 1, 500) &&
-        isStr(data.image, 0, 500) &&
+        isStr(data.image, 0, 750000) &&
         isStr(data.repoUrl, 0, 400) &&
         isStrList(data.stack, 25, 100) &&
         isStrList(data.architectureHighlights, 20, 600) &&

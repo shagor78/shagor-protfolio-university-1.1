@@ -12,14 +12,14 @@ export function SkillsSection({ highlightedCategoryTitle }: SkillsSectionProps) 
   return (
     <section
       id="skills"
-      className="border-t border-white/10 bg-[#09153f] py-20 sm:py-24"
+      className="border-t border-white/10 bg-[#09153f] py-9 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <p className="text-sm font-semibold tracking-wide text-sky-400">
             {settings.skillsEyebrow}
           </p>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl text-balance">
+          <h2 className="mt-2 text-[17px] font-bold tracking-tight text-white leading-snug sm:text-3xl lg:text-4xl text-balance">
             {settings.skillsTitle}
           </h2>
         </div>
@@ -34,7 +34,7 @@ export function SkillsSection({ highlightedCategoryTitle }: SkillsSectionProps) 
         ) : (
           <div
             data-testid="skills-grid"
-            className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
+            className="mt-6 grid grid-cols-1 gap-4 sm:mt-10 sm:gap-5 md:grid-cols-2 lg:grid-cols-3"
           >
             {skillCategories.map((category) => {
               const isHighlighted = highlightedCategoryTitle === category.title;

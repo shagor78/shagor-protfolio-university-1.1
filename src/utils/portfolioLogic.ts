@@ -243,7 +243,7 @@ export function selectHeroOrbitTiles(
   });
 }
 
-const MOBILE_NAV_ORDER = ['home', 'about', 'experience', 'contact'] as const;
+const MOBILE_NAV_ORDER = ['home', 'about', 'experience', 'skills', 'contact'] as const;
 
 export function selectMobileNavItems<
   T extends { id: string; target: string; label: string; variant?: string },

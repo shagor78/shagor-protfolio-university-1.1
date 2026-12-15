@@ -263,12 +263,14 @@ export function sanitizeExperienceItem(item: ExperienceItem, fallbackOrder = 0) 
 }
 
 export function sanitizeProjectItem(item: ProjectItem, fallbackOrder = 0) {
+  const rawImg = (item.image || '').trim();
+  const maxImgLen = rawImg.toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500;
   return {
     title: clampString(item.title || 'Project', 200),
     category: clampString(item.category || 'Cloud & IaC', 80),
     summary: clampString(item.summary || 'Summary', 1200),
     impact: clampString(item.impact || 'Impact', 500),
-    image: clampString(isSafeUrl(item.image || '') ? item.image || '' : '', 500),
+    image: isSafeUrl(rawImg) ? clampString(rawImg, maxImgLen) : '',
     repoUrl: clampString(isSafeUrl(item.repoUrl || '') ? item.repoUrl || '' : '', 400),
     stack: normalizeStringList(item.stack, 25, 100),
     architectureHighlights: normalizeStringList(item.architectureHighlights, 20, 600),
@@ -320,8 +322,126 @@ export function sortByOrder<T extends { order?: number }>(items: T[]): T[] {
   return [...items].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 }
 
+function extractPostTimestamp(id: string): number {
+  const match = /^post-(\d{10,})/.exec(id.trim());
+  return match ? Number(match[1]) : 0;
+}
+
+export function sortBlogPostsNewestFirst(posts: BlogPost[]): BlogPost[] {
+  return [...posts].sort((a, b) => {
+    const orderDiff = (a.order ?? 999) - (b.order ?? 999);
+    if (orderDiff !== 0) return orderDiff;
+    return extractPostTimestamp(b.id) - extractPostTimestamp(a.id);
+  });
+}
+
 export function filterPublicItems<T extends { visibility?: VisibilityStatus }>(items: T[]): T[] {
   return items.filter((item) => item.visibility !== 'draft');
+}
+
+export function mergeCollectionItems<T extends { id: string; order?: number }>(
+  primary: T[],
+  secondary: T[],
+  deletedIds: string[] = [],
+  isBlog = false,
+): T[] {
+  const deletedSet = new Set(deletedIds);
+  const byId = new Map<string, T>();
+
+  for (const item of primary) {
+    if (item && item.id) {
+      byId.set(item.id, item);
+    }
+  }
+
+  for (const item of secondary) {
+    if (!item || !item.id || deletedSet.has(item.id)) continue;
+    const existing = byId.get(item.id);
+    if (!existing) {
+      byId.set(item.id, item);
+    } else if (isBlog) {
+      const a = existing as unknown as BlogPost;
+      const b = item as unknown as BlogPost;
+      byId.set(item.id, {
+        ...existing,
+        views: Math.max(a.views || 0, b.views || 0),
+        likes: Math.max(a.likes || 0, b.likes || 0),
+      } as unknown as T);
+    }
+  }
+
+  const merged = Array.from(byId.values());
+  return isBlog
+    ? (sortBlogPostsNewestFirst(merged as unknown as BlogPost[]) as unknown as T[])
+    : sortByOrder(merged);
+}
+
+export interface MergeablePortfolioContent {
+  settings: SiteSettings;
+  navItems: NavItem[];
+  heroStats: HeroStat[];
+  heroStackTiles: HeroStackTile[];
+  educationItems: EducationItem[];
+  trainingCourses: TrainingCourseItem[];
+  experiences: ExperienceItem[];
+  projects: ProjectItem[];
+  skillCategories: SkillCategory[];
+  blogPosts: BlogPost[];
+}
+
+export function mergePortfolioContentNonDestructive<
+  TContent extends MergeablePortfolioContent,
+>(
+  primary: TContent,
+  secondary: TContent,
+  deletedDocIds: Record<string, string[]> = {},
+): TContent {
+  return {
+    ...primary,
+    settings: primary.settings,
+    navItems: mergeCollectionItems(primary.navItems, secondary.navItems, deletedDocIds.navItems),
+    heroStats: mergeCollectionItems(primary.heroStats, secondary.heroStats, deletedDocIds.heroStats),
+    heroStackTiles: mergeCollectionItems(
+      primary.heroStackTiles,
+      secondary.heroStackTiles,
+      deletedDocIds.heroStackTiles,
+    ),
+    educationItems: mergeCollectionItems(
+      primary.educationItems,
+      secondary.educationItems,
+      deletedDocIds.educationItems,
+    ),
+    trainingCourses: mergeCollectionItems(
+      primary.trainingCourses,
+      secondary.trainingCourses,
+      deletedDocIds.trainingCourses,
+    ),
+    experiences: mergeCollectionItems(
+      primary.experiences,
+      secondary.experiences,
+      deletedDocIds.experiences,
+    ),
+    projects: mergeCollectionItems(primary.projects, secondary.projects, deletedDocIds.projects),
+    skillCategories: mergeCollectionItems(
+      primary.skillCategories,
+      secondary.skillCategories,
+      deletedDocIds.skillCategories,
+    ),
+    blogPosts: mergeCollectionItems(
+      primary.blogPosts,
+      secondary.blogPosts,
+      deletedDocIds.blogPosts,
+      true,
+    ),
+  };
+}
+
+export function restoreMissingDefaultsPreservingCustom<T extends { id: string; order?: number }>(
+  existing: T[],
+  defaults: T[],
+  isBlog = false,
+): T[] {
+  return mergeCollectionItems(existing, defaults, [], isBlog);
 }
 
 export interface BlogAnalyticsSummary {
@@ -360,12 +480,13 @@ export function computeBlogAnalytics(posts: BlogPost[]): BlogAnalyticsSummary {
   );
 }
 
-export type UploadKind = 'resume' | 'certificate' | 'blog';
+export type UploadKind = 'resume' | 'certificate' | 'blog' | 'project';
 
 const ALLOWED_UPLOAD_MIMES: Record<UploadKind, string[]> = {
   resume: ['application/pdf'],
   certificate: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml', 'application/pdf'],
   blog: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'video/quicktime'],
+  project: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'image/svg+xml'],
 };
 
 const EXT_TO_MIME: Record<string, string> = {

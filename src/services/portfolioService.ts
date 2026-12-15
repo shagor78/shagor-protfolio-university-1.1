@@ -1,8 +1,18 @@
-import { User } from 'firebase/auth';
+import {
+  EmailAuthProvider,
+  linkWithCredential,
+  reauthenticateWithCredential,
+  signInWithEmailAndPassword,
+  updatePassword,
+  updateProfile,
+  User,
+  verifyBeforeUpdateEmail,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   increment,
@@ -11,10 +21,14 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
+  type DocumentData,
 } from 'firebase/firestore';
 import {
   BlogComment,
@@ -43,6 +57,7 @@ import {
   isAuthorizedAdminEmail,
   isValidDocumentId,
   MAX_DATA_URL_LENGTH,
+  mergePortfolioContentNonDestructive,
   sanitizeBlogPost,
   sanitizeEducationItem,
   sanitizeExperienceItem,
@@ -53,6 +68,7 @@ import {
   sanitizeSiteSettings,
   sanitizeSkillCategory,
   sanitizeTrainingCourse,
+  sortBlogPostsNewestFirst,
   sortByOrder,
   UploadKind,
   validateUploadFile,
@@ -147,6 +163,25 @@ function timestampToIso(value: unknown): string {
   return new Date().toISOString();
 }
 
+export interface AdminAuthStatus {
+  backend: 'express' | 'firebase';
+  hasCustomCredentials: boolean;
+  envConfigured: boolean;
+}
+
+let memoryAdminToken: string | null = null;
+let memoryAdminUsername: string | null = null;
+
+export function getMemoryAdminSession(): { username: string; token: string } | null {
+  if (!memoryAdminToken || !memoryAdminUsername) return null;
+  return { username: memoryAdminUsername, token: memoryAdminToken };
+}
+
+export function clearMemoryAdminSession(): void {
+  memoryAdminToken = null;
+  memoryAdminUsername = null;
+}
+
 export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
   if (isAuthorizedAdminEmail(user.email)) {
@@ -161,6 +196,9 @@ export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
 }
 
 async function getAdminAuthHeader(): Promise<Record<string, string>> {
+  if (memoryAdminToken) {
+    return { Authorization: `Bearer ${memoryAdminToken}` };
+  }
   const user = auth.currentUser;
   if (!user) {
     throw new Error('Administrator sign-in is required.');
@@ -210,20 +248,64 @@ function sanitizeCmsPayload(colName: CmsCollectionName, raw: unknown): Record<st
   }
 }
 
+const FIRESTORE_PAGE_SIZE = 100;
+const MAX_FIRESTORE_PAGES = 50; // Supports up to 5,000 documents per collection cleanly via bounded cursor pagination
+
 async function fetchCollectionFromFirestore<T extends { id: string; order?: number }>(
   colName: CmsCollectionName,
   includeDrafts: boolean,
 ): Promise<T[]> {
   try {
     const colRef = collection(db, colName);
-    const q = includeDrafts
-      ? query(colRef, limit(100))
-      : query(colRef, where('visibility', '==', 'public'), limit(100));
-    const snap = await getDocs(q);
-    const items = snap.docs.map((d) => ({
-      ...(d.data() as Omit<T, 'id'>),
-      id: d.id,
-    })) as T[];
+    const items: T[] = [];
+    let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+    let useExplicitDocIdOrder = true;
+
+    for (let page = 0; page < MAX_FIRESTORE_PAGES; page += 1) {
+      const constraints: QueryConstraint[] = [];
+      if (!includeDrafts) {
+        constraints.push(where('visibility', '==', 'public'));
+      }
+      if (useExplicitDocIdOrder) {
+        constraints.push(orderBy(documentId()));
+      }
+      if (lastDoc) {
+        constraints.push(startAfter(lastDoc));
+      }
+      constraints.push(limit(FIRESTORE_PAGE_SIZE));
+
+      let snap;
+      try {
+        snap = await getDocs(query(colRef, ...constraints));
+      } catch (queryErr) {
+        const msg = queryErr instanceof Error ? queryErr.message.toLowerCase() : '';
+        if (useExplicitDocIdOrder && !includeDrafts && (msg.includes('index') || msg.includes('precondition'))) {
+          useExplicitDocIdOrder = false;
+          const fallbackConstraints: QueryConstraint[] = [where('visibility', '==', 'public')];
+          if (lastDoc) fallbackConstraints.push(startAfter(lastDoc));
+          fallbackConstraints.push(limit(FIRESTORE_PAGE_SIZE));
+          snap = await getDocs(query(colRef, ...fallbackConstraints));
+        } else {
+          throw queryErr;
+        }
+      }
+
+      for (const d of snap.docs) {
+        items.push({
+          ...(d.data() as Omit<T, 'id'>),
+          id: d.id,
+        } as T);
+      }
+
+      if (snap.docs.length < FIRESTORE_PAGE_SIZE) {
+        break;
+      }
+      lastDoc = snap.docs[snap.docs.length - 1];
+    }
+
+    if (colName === 'blogPosts') {
+      return sortBlogPostsNewestFirst(items as unknown as BlogPost[]) as unknown as T[];
+    }
     return sortByOrder(items);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, colName);
@@ -314,13 +396,23 @@ async function ensureFirestoreSeededBeforeWrite(): Promise<void> {
 }
 
 async function seedDefaultPortfolioToFirestoreInternal(): Promise<void> {
+  const settingsRef = doc(db, 'siteSettings', 'main');
+  let existingSettingsSnap;
+  try {
+    existingSettingsSnap = await getDoc(settingsRef);
+  } catch {
+    existingSettingsSnap = null;
+  }
+
   const batch = writeBatch(db);
-  const checkedSettings = sanitizeSiteSettings(DEFAULT_PORTFOLIO_CONTENT.settings);
-  if (checkedSettings.valid && checkedSettings.payload) {
-    batch.set(doc(db, 'siteSettings', 'main'), {
-      ...checkedSettings.payload,
-      updatedAt: serverTimestamp(),
-    });
+  if (!existingSettingsSnap || !existingSettingsSnap.exists()) {
+    const checkedSettings = sanitizeSiteSettings(DEFAULT_PORTFOLIO_CONTENT.settings);
+    if (checkedSettings.valid && checkedSettings.payload) {
+      batch.set(settingsRef, {
+        ...checkedSettings.payload,
+        updatedAt: serverTimestamp(),
+      });
+    }
   }
 
   const collectionsMap: Record<CmsCollectionName, Array<{ id: string }>> = {
@@ -336,7 +428,16 @@ async function seedDefaultPortfolioToFirestoreInternal(): Promise<void> {
   };
 
   for (const colName of ALL_CMS_COLLECTIONS) {
+    // Only fill missing default items so existing user posts/edits are never overwritten
+    let existingIds = new Set<string>();
+    try {
+      const existingSnap = await getDocs(query(collection(db, colName), limit(100)));
+      existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    } catch {
+      existingIds = new Set<string>();
+    }
     for (const item of collectionsMap[colName]) {
+      if (existingIds.has(item.id)) continue;
       const sanitized = sanitizeCmsPayload(colName, item);
       batch.set(doc(db, colName, item.id), {
         ...sanitized,
@@ -352,19 +453,61 @@ async function seedDefaultPortfolioToFirestoreInternal(): Promise<void> {
   }
 }
 
+async function canMirrorToFirestoreAsAdmin(): Promise<boolean> {
+  try {
+    return await checkUserIsAdmin(auth.currentUser);
+  } catch {
+    return false;
+  }
+}
+
+const PORTFOLIO_CACHE_KEY = 'portfolio_last_good_content_v1';
+
+function readCachedPortfolioFallback(): PortfolioContent | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PORTFOLIO_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PortfolioContent;
+    if (parsed && parsed.settings && Array.isArray(parsed.blogPosts)) {
+      return parsed;
+    }
+  } catch {
+    // Ignore invalid cache
+  }
+  return null;
+}
+
+function writeCachedPortfolioFallback(content: PortfolioContent): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serialized = JSON.stringify(content);
+    if (serialized.length <= 2_500_000) {
+      window.localStorage.setItem(PORTFOLIO_CACHE_KEY, serialized);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export async function fetchPortfolioContent(includeDrafts: boolean): Promise<{
   content: PortfolioContent;
   isSeeded: boolean;
   needsNavSeed: boolean;
+  loadWarning?: string;
 }> {
   if (expressKnownAvailable !== false) {
     const headers: Record<string, string> = {};
-    if (includeDrafts && auth.currentUser) {
-      try {
-        const idToken = await auth.currentUser.getIdToken();
-        headers.Authorization = `Bearer ${idToken}`;
-      } catch {
-        // Fall back to public fetch if token retrieval fails
+    if (includeDrafts) {
+      if (memoryAdminToken) {
+        headers.Authorization = `Bearer ${memoryAdminToken}`;
+      } else if (auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          headers.Authorization = `Bearer ${idToken}`;
+        } catch {
+          // Fall back to public fetch if token retrieval fails
+        }
       }
     }
 
@@ -377,11 +520,39 @@ export async function fetchPortfolioContent(includeDrafts: boolean): Promise<{
 
       if (response.ok && isJsonResponse(response)) {
         expressKnownAvailable = true;
-        return parseJsonResponse<{
+        const localData = await parseJsonResponse<{
           content: PortfolioContent;
           isSeeded: boolean;
           needsNavSeed: boolean;
+          deletedDocIds?: Record<string, string[]>;
         }>(response, 'Failed to load portfolio data.');
+
+        // Non-destructively merge any extra cloud Firestore records (e.g. posts published on Vercel)
+        try {
+          const cloudData = await fetchPortfolioContentFromFirestore(includeDrafts);
+          if (cloudData.isSeeded) {
+            const merged = mergePortfolioContentNonDestructive(
+              localData.content,
+              cloudData.content,
+              localData.deletedDocIds || {},
+            );
+            writeCachedPortfolioFallback(merged);
+            return {
+              content: merged,
+              isSeeded: localData.isSeeded,
+              needsNavSeed: localData.needsNavSeed,
+            };
+          }
+        } catch {
+          // Cloud unreachable; serve local Express DB cleanly
+        }
+
+        writeCachedPortfolioFallback(localData.content);
+        return {
+          content: localData.content,
+          isSeeded: localData.isSeeded,
+          needsNavSeed: localData.needsNavSeed,
+        };
       }
       expressKnownAvailable = false;
     } catch {
@@ -390,13 +561,27 @@ export async function fetchPortfolioContent(includeDrafts: boolean): Promise<{
   }
 
   try {
-    return await fetchPortfolioContentFromFirestore(includeDrafts);
+    const cloudResult = await fetchPortfolioContentFromFirestore(includeDrafts);
+    if (cloudResult.isSeeded) {
+      writeCachedPortfolioFallback(cloudResult.content);
+    }
+    return cloudResult;
   } catch (err) {
-    console.error('Firestore read fallback to default content:', err);
+    console.error('Firestore read fallback:', err);
+    const cached = readCachedPortfolioFallback();
+    if (cached) {
+      return {
+        content: cached,
+        isSeeded: true,
+        needsNavSeed: false,
+        loadWarning: formatCmsError(err, 'Unable to reach cloud database; showing last saved copy.'),
+      };
+    }
     return {
       content: DEFAULT_PORTFOLIO_CONTENT,
       isSeeded: false,
       needsNavSeed: false,
+      loadWarning: formatCmsError(err, 'Unable to load cloud database; showing defaults.'),
     };
   }
 }
@@ -412,6 +597,9 @@ export async function seedDefaultPortfolioToFirestore(): Promise<void> {
       },
     });
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to restore default content.');
+    if (await canMirrorToFirestoreAsAdmin()) {
+      await seedDefaultPortfolioToFirestoreInternal().catch(() => {});
+    }
     return;
   }
 
@@ -435,6 +623,12 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
       body: JSON.stringify(checked.payload),
     });
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to save site settings.');
+    if (await canMirrorToFirestoreAsAdmin()) {
+      await setDoc(doc(db, 'siteSettings', 'main'), {
+        ...checked.payload,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
     return;
   }
 
@@ -471,6 +665,14 @@ async function saveCmsDocument<T extends { id: string }>(
       },
     );
     await parseJsonResponse<{ ok: boolean }>(response, `Failed to save ${errorLabel}.`);
+    if (await canMirrorToFirestoreAsAdmin()) {
+      await ensureFirestoreSeededBeforeWrite().catch(() => {});
+      const sanitizedMirror = sanitizeCmsPayload(colName, item);
+      await setDoc(doc(db, colName, item.id), {
+        ...sanitizedMirror,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
     return;
   }
 
@@ -503,6 +705,19 @@ export async function saveNavItemsOrder(items: NavItem[]): Promise<void> {
       body: JSON.stringify({ items }),
     });
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to update navigation order.');
+    if (await canMirrorToFirestoreAsAdmin()) {
+      const batch = writeBatch(db);
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        if (!isValidDocumentId(item.id)) continue;
+        const sanitized = sanitizeNavItem({ ...item, order: i }, i);
+        batch.set(doc(db, 'navItems', item.id), {
+          ...sanitized,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit().catch(() => {});
+    }
     return;
   }
 
@@ -723,6 +938,9 @@ export async function deleteBlogComment(postId: string, commentId: string): Prom
       },
     );
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to delete comment.');
+    if (await canMirrorToFirestoreAsAdmin()) {
+      await deleteDoc(doc(db, 'blogPosts', postId, 'comments', commentId)).catch(() => {});
+    }
     return;
   }
 
@@ -747,6 +965,9 @@ export async function deleteCmsDocument(colName: CmsCollectionName, id: string):
       },
     );
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to delete item.');
+    if (await canMirrorToFirestoreAsAdmin()) {
+      await deleteDoc(doc(db, colName, id)).catch(() => {});
+    }
     return;
   }
 
@@ -817,10 +1038,27 @@ async function compressImageToDataUrl(file: File, resolvedMime: string): Promise
   ctx.drawImage(img, 0, 0, width, height);
 
   const outputMime = resolvedMime === 'image/png' ? 'image/webp' : 'image/jpeg';
-  for (const quality of [0.82, 0.68, 0.52]) {
+  for (const quality of [0.82, 0.68, 0.52, 0.38]) {
     const encoded = canvas.toDataURL(outputMime, quality);
     if (encoded.length <= MAX_DATA_URL_LENGTH) {
       return encoded;
+    }
+  }
+
+  // Final scaled-down pass for ultra-high-resolution images so they still fit reliably in Firestore
+  const compactSide = 960;
+  const compactRatio = Math.min(compactSide / width, compactSide / height, 1);
+  const compactCanvas = document.createElement('canvas');
+  compactCanvas.width = Math.max(1, Math.round(width * compactRatio));
+  compactCanvas.height = Math.max(1, Math.round(height * compactRatio));
+  const compactCtx = compactCanvas.getContext('2d');
+  if (compactCtx) {
+    compactCtx.fillStyle = '#ffffff';
+    compactCtx.fillRect(0, 0, compactCanvas.width, compactCanvas.height);
+    compactCtx.drawImage(img, 0, 0, compactCanvas.width, compactCanvas.height);
+    const compactEncoded = compactCanvas.toDataURL('image/jpeg', 0.55);
+    if (compactEncoded.length <= MAX_DATA_URL_LENGTH) {
+      return compactEncoded;
     }
   }
 
@@ -838,6 +1076,43 @@ export async function uploadPortfolioFile(
     throw new Error(check.error || 'Invalid file selected.');
   }
   const resolvedContentType = check.resolvedMime || file.type || 'application/octet-stream';
+
+  // Store images inline as bounded compressed data URLs across ALL environments (Express + Vercel)
+  // so uploaded photos never break with /uploads/ 404s across site updates or static deploys.
+  if (resolvedContentType.startsWith('image/')) {
+    try {
+      const inlineImageUrl = await compressImageToDataUrl(file, resolvedContentType);
+      return {
+        url: inlineImageUrl,
+        fileName: file.name,
+        mimeType: resolvedContentType,
+        size: file.size,
+      };
+    } catch (inlineErr) {
+      // Only fall back to Express disk for oversized animated GIFs when Node server is active
+      if (!(resolvedContentType === 'image/gif' && (await isExpressBackendAvailable()))) {
+        throw inlineErr;
+      }
+    }
+  }
+
+  // For compact PDFs (e.g. certificates), prefer inline storage so they persist seamlessly in cloud sync too
+  if (resolvedContentType === 'application/pdf') {
+    const dataUrl = await readFileAsDataUrl(file);
+    if (dataUrl.length <= MAX_DATA_URL_LENGTH) {
+      return {
+        url: dataUrl,
+        fileName: file.name,
+        mimeType: resolvedContentType,
+        size: file.size,
+      };
+    }
+    if (!(await isExpressBackendAvailable())) {
+      throw new Error(
+        `PDF is ${Math.round(file.size / 1024)} KB, which exceeds the 540 KB limit for direct database storage on static hosting. Please compress the PDF or paste a public Google Drive / HTTPS link below.`,
+      );
+    }
+  }
 
   if (await isExpressBackendAvailable()) {
     const authHeader = await getAdminAuthHeader();
@@ -867,34 +1142,232 @@ export async function uploadPortfolioFile(
     };
   }
 
-  // Static SPA hosting (e.g. Vercel): encode supported images/PDFs into bounded data URLs for Firestore
-  if (resolvedContentType.startsWith('video/')) {
-    throw new Error(
-      'Direct video file upload requires the Node server. On static hosting, paste a hosted MP4/WebM HTTPS URL instead.',
-    );
+  throw new Error(
+    'Direct video file upload requires the Node server. On static hosting, paste a hosted MP4/WebM HTTPS URL instead.',
+  );
+}
+
+export interface PortfolioBackupBundle {
+  version: number;
+  exportedAt: string;
+  content: PortfolioContent;
+  blogComments: BlogComment[];
+}
+
+async function writeFullContentToFirestore(
+  content: PortfolioContent,
+  blogComments: BlogComment[] = [],
+): Promise<void> {
+  const checkedSettings = sanitizeSiteSettings(content.settings);
+  if (!checkedSettings.valid || !checkedSettings.payload) {
+    throw new Error(checkedSettings.error || 'Invalid site settings in backup.');
   }
 
-  if (resolvedContentType === 'application/pdf') {
-    const dataUrl = await readFileAsDataUrl(file);
-    if (dataUrl.length > MAX_DATA_URL_LENGTH) {
-      throw new Error(
-        `PDF is ${Math.round(file.size / 1024)} KB, which exceeds the 540 KB limit for direct database storage on static hosting. Please compress the PDF or paste a public Google Drive / HTTPS link below.`,
+  const ops: Array<{ col: string; id: string; data: Record<string, unknown>; subCol?: string }> = [
+    {
+      col: 'siteSettings',
+      id: 'main',
+      data: {
+        ...checkedSettings.payload,
+        updatedAt: serverTimestamp(),
+      },
+    },
+  ];
+
+  const collectionsMap: Record<CmsCollectionName, Array<{ id: string }>> = {
+    navItems: content.navItems,
+    heroStats: content.heroStats,
+    heroStackTiles: content.heroStackTiles,
+    educationItems: content.educationItems,
+    trainingCourses: content.trainingCourses,
+    experiences: content.experiences,
+    projects: content.projects,
+    skillCategories: content.skillCategories,
+    blogPosts: content.blogPosts,
+  };
+
+  for (const colName of ALL_CMS_COLLECTIONS) {
+    for (const item of collectionsMap[colName]) {
+      if (!isValidDocumentId(item.id)) continue;
+      ops.push({
+        col: colName,
+        id: item.id,
+        data: {
+          ...sanitizeCmsPayload(colName, item),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  for (let i = 0; i < ops.length; i += 400) {
+    const chunk = ops.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      batch.set(doc(db, op.col, op.id), op.data);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'portfolioBackup');
+    }
+  }
+
+  // Restore comments safely in bounded batches
+  const validComments = blogComments.filter(
+    (c) => isValidDocumentId(c.postId) && isValidDocumentId(c.id),
+  );
+  for (let i = 0; i < validComments.length; i += 400) {
+    const chunk = validComments.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const c of chunk) {
+      batch.set(doc(db, 'blogPosts', c.postId, 'comments', c.id), {
+        postId: c.postId,
+        authorName: String(c.authorName || 'Reader').slice(0, 80),
+        text: String(c.text || '').slice(0, 1000),
+        createdAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+    } catch {
+      // Ignore duplicate/rule rejection on historical comment import
+    }
+  }
+}
+
+export async function exportPortfolioBackup(): Promise<PortfolioBackupBundle> {
+  if (await isExpressBackendAvailable()) {
+    const authHeader = await getAdminAuthHeader();
+    const response = await fetch('/api/portfolio/backup', {
+      method: 'GET',
+      headers: authHeader,
+      cache: 'no-store',
+    });
+    return parseJsonResponse<PortfolioBackupBundle>(response, 'Failed to export portfolio backup.');
+  }
+
+  const cloud = await fetchPortfolioContentFromFirestore(true);
+  const postIds = cloud.content.blogPosts.slice(0, 100).map((p) => p.id);
+  const comments = postIds.length > 0 ? await fetchBlogComments(postIds) : [];
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    content: cloud.content,
+    blogComments: comments,
+  };
+}
+
+export async function importPortfolioBackup(
+  bundle: Partial<PortfolioBackupBundle>,
+  mode: 'merge' | 'replace' = 'merge',
+): Promise<void> {
+  if (!bundle?.content || typeof bundle.content !== 'object') {
+    throw new Error('Invalid backup file: missing portfolio content.');
+  }
+
+  if (await isExpressBackendAvailable()) {
+    const authHeader = await getAdminAuthHeader();
+    const response = await fetch('/api/portfolio/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeader,
+      },
+      body: JSON.stringify({
+        content: bundle.content,
+        blogComments: Array.isArray(bundle.blogComments) ? bundle.blogComments : [],
+        mode,
+      }),
+    });
+    const synced = await parseJsonResponse<{ content: PortfolioContent }>(
+      response,
+      'Failed to import portfolio backup.',
+    );
+    if (await canMirrorToFirestoreAsAdmin()) {
+      await writeFullContentToFirestore(
+        synced.content,
+        Array.isArray(bundle.blogComments) ? bundle.blogComments : [],
       );
     }
+    return;
+  }
+
+  const current = await fetchPortfolioContentFromFirestore(true);
+  const mergedContent =
+    mode === 'replace'
+      ? (bundle.content as PortfolioContent)
+      : mergePortfolioContentNonDestructive(
+          current.content,
+          bundle.content as PortfolioContent,
+          {},
+        );
+  await writeFullContentToFirestore(
+    mergedContent,
+    Array.isArray(bundle.blogComments) ? bundle.blogComments : [],
+  );
+}
+
+export async function syncLocalAndCloudPortfolio(): Promise<{
+  pushedToCloud: boolean;
+  totalPosts: number;
+  note: string;
+}> {
+  const isExpress = await isExpressBackendAvailable();
+  const isCloudAdmin = await canMirrorToFirestoreAsAdmin();
+
+  if (!isExpress) {
+    const cloud = await fetchPortfolioContentFromFirestore(true);
     return {
-      url: dataUrl,
-      fileName: file.name,
-      mimeType: resolvedContentType,
-      size: file.size,
+      pushedToCloud: true,
+      totalPosts: cloud.content.blogPosts.length,
+      note: `Cloud database synced (${cloud.content.blogPosts.length} blog posts loaded).`,
     };
   }
 
-  const compressedUrl = await compressImageToDataUrl(file, resolvedContentType);
+  const authHeader = await getAdminAuthHeader();
+  const localRes = await fetch('/api/portfolio', {
+    method: 'GET',
+    headers: authHeader,
+    cache: 'no-store',
+  });
+  const localData = await parseJsonResponse<{
+    content: PortfolioContent;
+    deletedDocIds?: Record<string, string[]>;
+  }>(localRes, 'Failed to read local database.');
+
+  if (!isCloudAdmin) {
+    throw new Error(
+      'Sign in with Google Admin below/sidebar once so your browser can push local posts and images to Cloud Firestore (Vercel).',
+    );
+  }
+
+  const cloudData = await fetchPortfolioContentFromFirestore(true);
+  const mergedContent = cloudData.isSeeded
+    ? mergePortfolioContentNonDestructive(
+        localData.content,
+        cloudData.content,
+        localData.deletedDocIds || {},
+      )
+    : localData.content;
+
+  // 1) Persist merged content into local Express DB
+  await fetch('/api/portfolio/sync', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeader,
+    },
+    body: JSON.stringify({ content: mergedContent, mode: 'merge' }),
+  });
+
+  // 2) Push merged content up to Cloud Firestore so Vercel stays 100% up to date
+  await writeFullContentToFirestore(mergedContent, []);
+
   return {
-    url: compressedUrl,
-    fileName: file.name,
-    mimeType: resolvedContentType,
-    size: file.size,
+    pushedToCloud: true,
+    totalPosts: mergedContent.blogPosts.length,
+    note: `Synced ${mergedContent.blogPosts.length} blog posts, projects, and settings between Local DB and Cloud Firestore!`,
   };
 }
 
@@ -1021,3 +1494,203 @@ export async function deleteContactMessage(id: string): Promise<void> {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export async function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
+  if (await isExpressBackendAvailable()) {
+    try {
+      const response = await fetch('/api/auth/status', { method: 'GET', cache: 'no-store' });
+      if (response.ok && isJsonResponse(response)) {
+        const data = (await response.json()) as Partial<AdminAuthStatus>;
+        return {
+          backend: 'express',
+          hasCustomCredentials: Boolean(data.hasCustomCredentials),
+          envConfigured: Boolean(data.envConfigured),
+        };
+      }
+    } catch {
+      // Fall through to Firebase mode
+    }
+  }
+  return {
+    backend: 'firebase',
+    hasCustomCredentials: true,
+    envConfigured: false,
+  };
+}
+
+export async function setupInitialAdminCredentials(
+  username: string,
+  password: string,
+): Promise<{ username: string }> {
+  const response = await fetch('/api/auth/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: username.trim(), password }),
+  });
+  const data = await parseJsonResponse<{ ok: boolean; token: string; username: string }>(
+    response,
+    'Failed to save initial admin credentials.',
+  );
+  memoryAdminToken = data.token;
+  memoryAdminUsername = data.username;
+  return { username: data.username };
+}
+
+function mapFirebasePasswordAuthError(err: unknown, fallback: string): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  if (code === 'auth/operation-not-allowed') {
+    return 'Email/Password sign-in is disabled in Firebase Authentication. Enable it in Firebase Console -> Authentication -> Sign-in method, or use Google Sign-In.';
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return 'Invalid email or password.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'On static hosting, please enter a valid administrator email address (e.g. shagor.cst@gmail.com).';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many failed sign-in attempts. Please wait a moment or sign in with Google.';
+  }
+  if (code === 'auth/requires-recent-login') {
+    return 'Please sign out and sign in again to verify your session before changing credentials.';
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return fallback;
+}
+
+export async function signInAdminWithPassword(
+  identifier: string,
+  password: string,
+): Promise<{ mode: 'express' | 'firebase'; username: string }> {
+  const trimmedId = identifier.trim();
+  if (!trimmedId || !password) {
+    throw new Error('Please enter both your username/email and password.');
+  }
+
+  if (await isExpressBackendAvailable()) {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: trimmedId, password }),
+    });
+    const data = await parseJsonResponse<{ ok: boolean; token: string; username: string }>(
+      response,
+      'Invalid username or password.',
+    );
+    memoryAdminToken = data.token;
+    memoryAdminUsername = data.username;
+    return { mode: 'express', username: data.username };
+  }
+
+  try {
+    const cred = await signInWithEmailAndPassword(auth, trimmedId, password);
+    const allowed = await checkUserIsAdmin(cred.user);
+    if (!allowed) {
+      await auth.signOut();
+      throw new Error('This account does not have verified administrator permissions.');
+    }
+    return {
+      mode: 'firebase',
+      username: cred.user.displayName || cred.user.email || trimmedId,
+    };
+  } catch (err) {
+    throw new Error(mapFirebasePasswordAuthError(err, 'Invalid email or password.'));
+  }
+}
+
+export async function updateAdminCredentials(input: {
+  currentPassword?: string;
+  newUsername: string;
+  newPassword: string;
+}): Promise<{ mode: 'express' | 'firebase'; username: string; note: string }> {
+  const newUsername = input.newUsername.trim();
+  const newPassword = input.newPassword;
+  const currentPassword = input.currentPassword || '';
+
+  if (newUsername.length < 3 || newUsername.length > 80) {
+    throw new Error('Username must be 3–80 characters.');
+  }
+  if (newPassword.length < 8 || newPassword.length > 128) {
+    throw new Error('New password must be 8–128 characters.');
+  }
+
+  if (await isExpressBackendAvailable()) {
+    const authHeader = await getAdminAuthHeader();
+    const response = await fetch('/api/auth/credentials', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeader,
+      },
+      body: JSON.stringify({
+        currentPassword,
+        newUsername,
+        newPassword,
+      }),
+    });
+    const data = await parseJsonResponse<{ ok: boolean; token?: string; username: string }>(
+      response,
+      'Failed to update admin username and password.',
+    );
+    if (data.token) {
+      memoryAdminToken = data.token;
+      memoryAdminUsername = data.username;
+    }
+    return {
+      mode: 'express',
+      username: data.username,
+      note: `Admin login updated! You can now sign in with username "${data.username}" and your new password.`,
+    };
+  }
+
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Please sign in first to update credentials.');
+  }
+
+  try {
+    const hasPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
+    if (hasPasswordProvider) {
+      if (!user.email) {
+        throw new Error('Account email is missing.');
+      }
+      if (!currentPassword) {
+        throw new Error('Please enter your current password.');
+      }
+      const cred = EmailAuthProvider.credential(user.email, currentPassword);
+      await reauthenticateWithCredential(user, cred);
+      await updatePassword(user, newPassword);
+    } else if (user.email) {
+      const cred = EmailAuthProvider.credential(user.email, newPassword);
+      await linkWithCredential(user, cred);
+    }
+
+    let note = 'Admin password updated.';
+    if (newUsername.includes('@')) {
+      if (user.email && newUsername.toLowerCase() !== user.email.toLowerCase()) {
+        await verifyBeforeUpdateEmail(user, newUsername);
+        note = `Password saved. A verification email was sent to ${newUsername} to finish updating your login email.`;
+      }
+    } else {
+      await updateProfile(user, { displayName: newUsername });
+      note = `Display name updated to "${newUsername}" and password saved for ${user.email || 'your account'}.`;
+    }
+
+    return {
+      mode: 'firebase',
+      username: newUsername,
+      note,
+    };
+  } catch (err) {
+    throw new Error(mapFirebasePasswordAuthError(err, 'Failed to update admin credentials.'));
+  }
+}
+

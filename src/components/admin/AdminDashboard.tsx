@@ -1,37 +1,47 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
   Award,
   BookOpen,
   Briefcase,
+  Check,
+  Cloud,
   Cpu,
+  Download,
   Eye,
+  EyeOff,
   FolderGit2,
   Globe,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquare,
   Moon,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
   Sun,
   ThumbsUp,
+  Upload,
   UserCheck,
 } from 'lucide-react';
 import { BlogComment } from '../../data/resumeData';
 import { usePortfolio } from '../../context/PortfolioContext';
 import {
+  exportPortfolioBackup,
   fetchBlogComments,
   fetchContactMessages,
   formatCmsError,
+  importPortfolioBackup,
+  PortfolioBackupBundle,
+  syncLocalAndCloudPortfolio,
 } from '../../services/portfolioService';
 import { computeBlogAnalytics } from '../../utils/cmsValidation';
 import { ThemeMode } from '../../utils/portfolioLogic';
 import { ShagorLogoMark } from '../TechIcons';
+import { AccountSecurityEditor } from './AccountSecurityEditor';
 import { AdminAnalyticsCharts } from './AdminAnalyticsCharts';
 import {
   BlogPostsEditor,
@@ -54,6 +64,7 @@ import {
 
 type AdminTabId =
   | 'overview'
+  | 'account'
   | 'navbar'
   | 'site'
   | 'hero'
@@ -70,9 +81,6 @@ interface AdminDashboardProps {
   onThemeChange: (theme: ThemeMode) => void;
 }
 
-const ADMIN_LOGIN_BANNER_IMAGE =
-  '/assets/aistudio/WhatsApp_Image_2026-12-15_at_12.22.45_AM_3394275c.jpeg';
-
 export function AdminDashboard({
   onBackToSite,
   theme,
@@ -83,9 +91,13 @@ export function AdminDashboard({
     publicContent,
     authReady,
     user,
+    expressUsername,
     isAdmin,
+    authStatus,
     authError,
     signInAdmin,
+    signInWithCredentials,
+    setupFirstAdminCredentials,
     signOutAdmin,
     refreshContent,
     initializeSeedData,
@@ -93,11 +105,21 @@ export function AdminDashboard({
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
   const [signingIn, setSigningIn] = useState(false);
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginConfirmPassword, setLoginConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [setupMode, setSetupMode] = useState(false);
+  const [showForgotHelp, setShowForgotHelp] = useState(false);
+  const [localLoginError, setLocalLoginError] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [unreadInboxCount, setUnreadInboxCount] = useState<number>(0);
   const [blogComments, setBlogComments] = useState<BlogComment[]>([]);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -110,7 +132,7 @@ export function AdminDashboard({
 
   useEffect(() => {
     if (!isAdmin) return;
-    const ids = content.blogPosts.map((p) => p.id);
+    const ids = content.blogPosts.slice(0, 40).map((p) => p.id);
     if (ids.length === 0) {
       setBlogComments([]);
       return;
@@ -128,10 +150,54 @@ export function AdminDashboard({
     return map;
   }, [blogComments]);
 
-  const handleSignIn = async () => {
+  const handleGoogleSignIn = async () => {
+    setLocalLoginError(null);
     setSigningIn(true);
     try {
       await signInAdmin();
+    } catch {
+      // authError populated by context
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalLoginError(null);
+
+    if (setupMode) {
+      if (loginUsername.trim().length < 3) {
+        setLocalLoginError('Username must be at least 3 characters.');
+        return;
+      }
+      if (loginPassword.length < 8) {
+        setLocalLoginError('Password must be at least 8 characters.');
+        return;
+      }
+      if (loginPassword !== loginConfirmPassword) {
+        setLocalLoginError('Passwords do not match.');
+        return;
+      }
+      setSigningIn(true);
+      try {
+        await setupFirstAdminCredentials(loginUsername, loginPassword);
+        setLoginPassword('');
+        setLoginConfirmPassword('');
+      } catch (err) {
+        setLocalLoginError(err instanceof Error ? err.message : 'Failed to create login.');
+      } finally {
+        setSigningIn(false);
+      }
+      return;
+    }
+
+    setSigningIn(true);
+    try {
+      await signInWithCredentials(loginUsername, loginPassword);
+      setLoginPassword('');
+    } catch (err) {
+      setLocalLoginError(err instanceof Error ? err.message : 'Sign-in failed.');
     } finally {
       setSigningIn(false);
     }
@@ -144,9 +210,83 @@ export function AdminDashboard({
     try {
       await initializeSeedData();
     } catch (err) {
-      setSeedError(formatCmsError(err, 'Failed to restore default content.'));
+      setSeedError(formatCmsError(err, 'Failed to restore missing default items.'));
     } finally {
       setSeeding(false);
+    }
+  };
+
+  const handleSyncWithCloud = async () => {
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      const result = await syncLocalAndCloudPortfolio();
+      await refreshContent();
+      setSyncMessage({ type: 'ok', text: result.note });
+    } catch (err) {
+      setSyncMessage({
+        type: 'err',
+        text: formatCmsError(err, 'Cloud sync requires Google Admin sign-in.'),
+      });
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      const bundle = await exportPortfolioBackup();
+      const json = JSON.stringify(bundle, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `shagor-portfolio-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setSyncMessage({
+        type: 'ok',
+        text: `Downloaded full backup (${bundle.content.blogPosts.length} blog posts, ${bundle.content.projects.length} projects, ${bundle.content.trainingCourses.length} certificates).`,
+      });
+    } catch (err) {
+      setSyncMessage({
+        type: 'err',
+        text: formatCmsError(err, 'Failed to export backup.'),
+      });
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleRestoreBackupFile = async (file: File | undefined) => {
+    if (!file) return;
+    setSyncBusy(true);
+    setSyncMessage(null);
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw) as Partial<PortfolioBackupBundle>;
+      await importPortfolioBackup(parsed, 'merge');
+      await refreshContent();
+      const count = Array.isArray(parsed.content?.blogPosts) ? parsed.content.blogPosts.length : 0;
+      setSyncMessage({
+        type: 'ok',
+        text: `Backup restored and merged cleanly (${count} blog posts included; existing posts preserved).`,
+      });
+    } catch (err) {
+      setSyncMessage({
+        type: 'err',
+        text: formatCmsError(err, 'Invalid backup file or restore failed.'),
+      });
+    } finally {
+      setSyncBusy(false);
+      if (backupInputRef.current) {
+        backupInputRef.current.value = '';
+      }
     }
   };
 
@@ -154,181 +294,278 @@ export function AdminDashboard({
 
   if (!authReady) {
     return (
-      <div
-        data-theme={theme}
-        className={`flex min-h-screen items-center justify-center p-6 ${
-          isLight ? 'bg-[#8f9ef9] text-white' : 'bg-[#060f2e] text-slate-300'
-        }`}
-      >
+      <div className="flex min-h-screen items-center justify-center bg-[#34374a] p-6 text-slate-200">
         <div className="text-sm font-medium">Checking administrator session...</div>
       </div>
     );
   }
 
-  if (!user || !isAdmin) {
+  if (!isAdmin) {
+    const canOfferFirstSetup = authStatus.backend === 'express' && !authStatus.hasCustomCredentials;
+    const isUsernameValid = loginUsername.trim().length >= 3;
+    const isPasswordStrong = loginPassword.length >= 8;
+    const displayedLoginError = localLoginError || authError;
+
     return (
       <div
-        data-theme={theme}
-        className={`flex min-h-screen items-center justify-center px-4 py-10 ${
-          isLight
-            ? 'bg-gradient-to-br from-[#818cf8] via-[#8ea0ff] to-[#6d7cf5]'
-            : 'bg-[#060f2e]'
-        }`}
+        data-admin-login="true"
+        className="flex min-h-screen items-center justify-center bg-[#34374a] px-4 py-10 text-white"
       >
         <div
-          data-testid="admin-login-split-card"
-          className={`grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-2xl shadow-2xl md:grid-cols-12 ${
-            isLight
-              ? 'bg-white text-slate-900'
-              : 'border border-white/15 bg-[#0b1947] text-white'
-          }`}
+          data-testid="admin-login-card"
+          className="relative w-full max-w-[820px] overflow-hidden rounded-2xl bg-[#45485f] px-6 py-11 shadow-[0_32px_80px_rgba(12,14,28,0.58)] sm:px-14 sm:py-14"
         >
-          {/* Left Visual Banner Panel */}
-          <div className="relative min-h-[260px] bg-[#04141d] md:col-span-7 md:min-h-[480px]">
-            <img
-              src={ADMIN_LOGIN_BANNER_IMAGE}
-              alt="Hello, I'm Shagor — DevOps Engineer | System Engineer"
-              className="h-full w-full object-cover object-center"
-            />
-          </div>
-
-          {/* Right Login Form Panel */}
-          <div
-            className={`flex flex-col justify-between p-7 sm:p-10 md:col-span-5 ${
-              isLight ? 'bg-white text-slate-900' : 'bg-[#0b1947] text-white'
-            }`}
+          {/* Top-Left Overlapping Organic Curves Artwork */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 280 280"
+            className="pointer-events-none absolute left-0 top-0 h-44 w-44 select-none sm:h-60 sm:w-60"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ShagorLogoMark className="h-6 w-6" />
-                <span
-                  className={`text-xs font-bold uppercase tracking-wider ${
-                    isLight ? 'text-slate-500' : 'text-sky-300'
-                  }`}
-                >
-                  Portfolio CMS
-                </span>
-              </div>
+            <path
+              d="M0 0 H210 C190 120, 120 175, 0 185 Z"
+              fill="#3558a5"
+              fillOpacity="0.65"
+            />
+            <path
+              d="M0 0 H145 C140 135, 95 210, 0 235 Z"
+              fill="#197897"
+              fillOpacity="0.72"
+            />
+            <path
+              d="M0 0 H85 C105 90, 102 185, 70 250 C35 245, 10 218, 0 175 Z"
+              fill="#2a8697"
+              fillOpacity="0.82"
+            />
+          </svg>
 
-              <div
-                role="group"
-                aria-label="Color theme"
-                className={`inline-flex items-center gap-0.5 rounded-full border p-1 ${
-                  isLight
-                    ? 'border-slate-200 bg-slate-50'
-                    : 'border-white/15 bg-[#071133]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => onThemeChange('light')}
-                  aria-label="Switch to light mode"
-                  aria-pressed={isLight}
-                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full cursor-pointer ${
-                    isLight ? 'bg-white text-[#3b5bfd] shadow-xs' : 'text-slate-400'
-                  }`}
-                >
-                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onThemeChange('dark')}
-                  aria-label="Switch to dark mode"
-                  aria-pressed={!isLight}
-                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full cursor-pointer ${
-                    !isLight ? 'bg-[#0b1947] text-sky-300 shadow-xs' : 'text-slate-400'
-                  }`}
-                >
-                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div className="my-8 space-y-5">
-              <div>
-                <h1
-                  className={`text-2xl font-extrabold tracking-tight sm:text-3xl ${
-                    isLight ? 'text-slate-900' : 'text-white'
-                  }`}
-                >
-                  Login
-                </h1>
-                <p
-                  className={`mt-1.5 text-xs leading-relaxed sm:text-sm ${
-                    isLight ? 'text-slate-500' : 'text-slate-300'
-                  }`}
-                >
-                  Sign in with your verified Google administrator account to manage portfolio sections, upload certificates, publish blog posts, and check analytics.
-                </p>
-              </div>
-
-              <div
-                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
-                  isLight
-                    ? 'border-slate-200 bg-slate-50 text-slate-600'
-                    : 'border-white/15 bg-[#071133] text-slate-300'
-                }`}
-              >
-                <ShieldCheck
-                  className={`h-4 w-4 shrink-0 ${isLight ? 'text-[#3b5bfd]' : 'text-sky-400'}`}
-                  aria-hidden="true"
-                />
-                <span>Protected by Firebase Google Administrator Auth</span>
-              </div>
-
-              {authError && (
-                <div
-                  role="alert"
-                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
-                    isLight
-                      ? 'border-rose-200 bg-rose-50 text-rose-700'
-                      : 'border-rose-400/30 bg-rose-950/40 text-rose-200'
-                  }`}
-                >
-                  {authError}
-                </div>
-              )}
-
-              <div className="space-y-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  disabled={signingIn}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#3b5bfd] px-5 py-3 text-sm font-bold uppercase tracking-wide text-white shadow-md transition-all hover:bg-[#2d4ce8] disabled:opacity-60 cursor-pointer"
-                >
-                  <UserCheck className="h-4 w-4" aria-hidden="true" />
-                  <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
-                </button>
-
-                {user && !isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => void signOutAdmin()}
-                    className={`flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-xs font-semibold cursor-pointer ${
-                      isLight
-                        ? 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                        : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/15'
-                    }`}
-                  >
-                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Sign out ({user.email})</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
+          {/* Top-Right Compact Controls */}
+          <div className="relative z-10 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onBackToSite}
-              className={`inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                isLight
-                  ? 'border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                  : 'border-white/15 text-slate-300 hover:bg-white/10 hover:text-white'
-              }`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Back to Portfolio</span>
+              <span>Portfolio</span>
             </button>
+          </div>
+
+          {/* Centered Brand Header */}
+          <div className="relative z-10 mt-1 flex flex-col items-center text-center">
+            <div className="flex items-center gap-2.5">
+              <ShagorLogoMark className="h-8 w-8" />
+              <span className="text-2xl font-bold tracking-tight text-white sm:text-[28px]">
+                {content.settings.brandName}
+              </span>
+            </div>
+            <p className="mt-1.5 text-xs font-medium text-slate-300/90">
+              Fast &amp; Easy Portfolio Management
+            </p>
+            <h1 className="mt-7 text-xl font-semibold tracking-tight text-white sm:text-2xl">
+              {setupMode ? 'Create Admin Login' : 'Welcome Back!'}
+            </h1>
+          </div>
+
+          {/* Centered Underline Form */}
+          <form
+            onSubmit={handlePasswordSubmit}
+            className="relative z-10 mx-auto mt-8 w-full max-w-[330px] space-y-5"
+          >
+            <div>
+              <label
+                htmlFor="admin-login-username"
+                className="block text-[11px] font-medium text-slate-300"
+              >
+                {authStatus.backend === 'firebase' ? 'Email' : 'Username or Email'}
+              </label>
+              <div className="relative mt-1 border-b border-white/45 pb-1.5 transition-colors focus-within:border-[#2be0dc]">
+                <input
+                  id="admin-login-username"
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  placeholder="shagor.cst@gmail.com"
+                  className="w-full bg-transparent pr-7 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
+                />
+                {isUsernameValid && (
+                  <Check
+                    className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2be0dc]"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+              <div className="mt-1 min-h-[16px] text-[11px] font-medium text-[#2be0dc]">
+                {isUsernameValid ? 'Perfect!' : ''}
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="admin-login-password"
+                className="block text-[11px] font-medium text-slate-300"
+              >
+                Password
+              </label>
+              <div className="relative mt-1 border-b border-white/45 pb-1.5 transition-colors focus-within:border-[#2be0dc]">
+                <input
+                  id="admin-login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete={setupMode ? 'new-password' : 'current-password'}
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full bg-transparent pr-8 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-0 top-1/2 -translate-y-1/2 text-[#2be0dc] transition-opacity hover:opacity-80 cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+              <div className="mt-1 min-h-[16px] text-[11px] font-medium text-[#2be0dc]">
+                {isPasswordStrong
+                  ? 'Your password is strong.'
+                  : loginPassword.length > 0
+                    ? 'Enter at least 8 characters.'
+                    : ''}
+              </div>
+            </div>
+
+            {setupMode && (
+              <div>
+                <label
+                  htmlFor="admin-login-confirm-password"
+                  className="block text-[11px] font-medium text-slate-300"
+                >
+                  Confirm Password
+                </label>
+                <div className="relative mt-1 border-b border-white/45 pb-1.5 transition-colors focus-within:border-[#2be0dc]">
+                  <input
+                    id="admin-login-confirm-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="new-password"
+                    value={loginConfirmPassword}
+                    onChange={(e) => setLoginConfirmPassword(e.target.value)}
+                    placeholder="Repeat password"
+                    className="w-full bg-transparent pr-7 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
+                  />
+                  {loginConfirmPassword.length >= 8 &&
+                    loginConfirmPassword === loginPassword && (
+                      <Check
+                        className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2be0dc]"
+                        aria-hidden="true"
+                      />
+                    )}
+                </div>
+              </div>
+            )}
+
+            {displayedLoginError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-rose-300/35 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-100"
+              >
+                {displayedLoginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={signingIn}
+              className="mt-2 w-full rounded-[5px] bg-[#2be0dc] py-2.5 text-sm font-semibold text-[#152436] shadow-lg shadow-[#2be0dc]/20 transition-all hover:bg-[#41ece8] disabled:opacity-60 cursor-pointer"
+            >
+              {signingIn
+                ? 'Please wait...'
+                : setupMode
+                  ? 'Save & Sign in'
+                  : 'Sign in'}
+            </button>
+
+            <div className="flex flex-col items-center gap-2.5 pt-1 text-center">
+              <button
+                type="button"
+                onClick={() => setShowForgotHelp((prev) => !prev)}
+                className="text-xs font-medium text-slate-200 transition-colors hover:text-[#2be0dc] cursor-pointer"
+              >
+                Forget My Password
+              </button>
+
+              {canOfferFirstSetup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSetupMode((prev) => !prev);
+                    setLocalLoginError(null);
+                  }}
+                  className="text-xs font-semibold text-[#2be0dc] underline-offset-4 hover:underline cursor-pointer"
+                >
+                  {setupMode
+                    ? 'Already have credentials? Sign in'
+                    : 'First time? Set Username & Password'}
+                </button>
+              )}
+
+              {showForgotHelp && (
+                <div className="w-full rounded-lg border border-white/15 bg-[#383b50] px-3.5 py-2.5 text-left text-[11px] leading-relaxed text-slate-200">
+                  Sign in below using your verified <strong>Google Administrator</strong> account, then open <strong>Username &amp; Password</strong> inside the Admin Panel to set a new username and password anytime.
+                </div>
+              )}
+            </div>
+
+            <div className="pt-2">
+              <div className="flex items-center gap-3 pb-3">
+                <span className="h-px flex-1 bg-white/15" />
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300/70">
+                  or
+                </span>
+                <span className="h-px flex-1 bg-white/15" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleGoogleSignIn()}
+                disabled={signingIn}
+                className="flex w-full items-center justify-center gap-2 rounded-[5px] border border-white/20 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/10 disabled:opacity-60 cursor-pointer"
+              >
+                <UserCheck className="h-3.5 w-3.5 text-[#2be0dc]" aria-hidden="true" />
+                <span>Sign in with Google Admin</span>
+              </button>
+
+              {user && !isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => void signOutAdmin()}
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-[5px] border border-rose-300/25 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sign out ({user.email})</span>
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* Bottom Centered Footer Links */}
+          <div className="relative z-10 mt-10 flex items-center justify-center gap-3 text-[11px] text-slate-300/80">
+            <button
+              type="button"
+              onClick={onBackToSite}
+              className="hover:text-white cursor-pointer"
+            >
+              Back to Portfolio
+            </button>
+            <span aria-hidden="true">|</span>
+            <span>Admin Security</span>
           </div>
         </div>
       </div>
@@ -345,6 +582,7 @@ export function AdminDashboard({
       heading: 'Workspace',
       items: [
         { id: 'overview', label: 'Dashboard Overview', icon: <LayoutDashboard className="h-4 w-4" aria-hidden="true" /> },
+        { id: 'account', label: 'Username & Password', icon: <KeyRound className="h-4 w-4" aria-hidden="true" /> },
       ],
     },
     {
@@ -452,16 +690,25 @@ export function AdminDashboard({
         <div className="border-t border-white/10 p-4 space-y-3 bg-[#040a21]">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/20 border border-sky-400/30 text-xs font-bold text-sky-300">
-              {(user.email?.[0] || 'A').toUpperCase()}
+              {((expressUsername || user?.email || 'A')[0] || 'A').toUpperCase()}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-semibold text-white">
-                {user.displayName || 'Administrator'}
+                {expressUsername || user?.displayName || 'Administrator'}
               </div>
               <div className="truncate text-[11px] text-slate-400">
-                {user.email}
+                {expressUsername ? 'Username & Password' : user?.email || 'Admin Session'}
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('account')}
+              title="Change Username & Password"
+              aria-label="Change Username & Password"
+              className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-300 hover:text-sky-300 cursor-pointer"
+            >
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -714,7 +961,7 @@ export function AdminDashboard({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/10">
-                        {content.blogPosts.map((post) => (
+                        {content.blogPosts.slice(0, 25).map((post) => (
                           <tr key={post.id} className="hover:bg-white/[0.03]">
                             <td className="px-5 py-3">
                               <div className="font-semibold text-white">{post.title}</div>
@@ -753,8 +1000,98 @@ export function AdminDashboard({
                         ))}
                       </tbody>
                     </table>
+                    {content.blogPosts.length > 25 && (
+                      <div className="border-t border-white/10 bg-[#071133]/50 px-5 py-2.5 text-xs text-slate-400">
+                        Showing latest 25 of {content.blogPosts.length} posts. Open <button type="button" onClick={() => setActiveTab('blog')} className="font-semibold text-sky-300 hover:underline cursor-pointer">Blog Posts</button> to browse and edit all posts.
+                      </div>
+                    )}
                   </div>
                 )}
+              </div>
+
+              {/* Cloud Sync & Data Protection Panel */}
+              <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1947]/80">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
+                  <div>
+                    <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                      <Cloud className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                      <span>Cloud Sync &amp; Data Protection</span>
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      {authStatus.backend === 'express'
+                        ? user
+                          ? 'Auto-mirroring saves to both Local Database and Cloud Firestore (Vercel).'
+                          : 'Sign in with Google Admin or sync anytime so local posts & images stay synced with Vercel.'
+                        : 'Connected directly to Cloud Firestore — all posts and inline images persist across every site update.'}
+                    </p>
+                  </div>
+                </div>
+
+                {syncMessage && (
+                  <div
+                    role="status"
+                    className={`mx-5 mt-4 rounded-lg border px-4 py-2.5 text-xs ${
+                      syncMessage.type === 'ok'
+                        ? 'border-emerald-400/35 bg-emerald-950/40 text-emerald-200'
+                        : 'border-rose-400/35 bg-rose-950/40 text-rose-200'
+                    }`}
+                  >
+                    {syncMessage.text}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
+                  {authStatus.backend === 'express' && !user && (
+                    <button
+                      type="button"
+                      disabled={signingIn}
+                      onClick={() => void handleGoogleSignIn()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer"
+                    >
+                      <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Connect Google Admin for Auto Cloud Sync</span>
+                    </button>
+                  )}
+
+                  {user && (
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => void handleSyncWithCloud()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                      <span>{syncBusy ? 'Syncing...' : 'Sync Local & Cloud Now'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={syncBusy}
+                    onClick={() => void handleDownloadBackup()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white disabled:opacity-60 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                    <span>Download Backup (.json)</span>
+                  </button>
+
+                  <input
+                    ref={backupInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={(e) => void handleRestoreBackupFile(e.target.files?.[0])}
+                    className="sr-only"
+                  />
+                  <button
+                    type="button"
+                    disabled={syncBusy}
+                    onClick={() => backupInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white disabled:opacity-60 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+                    <span>Merge / Restore Backup (.json)</span>
+                  </button>
+                </div>
               </div>
 
               {/* Portfolio Inventory Matrix */}
@@ -802,9 +1139,9 @@ export function AdminDashboard({
 
                 <div className="flex flex-wrap items-center justify-between gap-4 bg-[#071133]/60 px-5 py-4">
                   <div>
-                    <div className="text-xs font-semibold text-slate-200">Restore Default Seed Content</div>
+                    <div className="text-xs font-semibold text-slate-200">Restore Missing Default Items</div>
                     <div className="text-[11px] text-slate-400">
-                      Re-populates all default portfolio items and navbar links into your database.
+                      Safely restores any missing starter sections without deleting your blog posts, projects, or uploaded certificates.
                     </div>
                   </div>
                   {confirmReset ? (
@@ -815,7 +1152,7 @@ export function AdminDashboard({
                         disabled={seeding}
                         className="rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400 cursor-pointer"
                       >
-                        {seeding ? 'Restoring...' : 'Confirm Restore Defaults'}
+                        {seeding ? 'Restoring...' : 'Confirm Restore Missing'}
                       </button>
                       <button
                         type="button"
@@ -832,13 +1169,15 @@ export function AdminDashboard({
                       className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/20 cursor-pointer"
                     >
                       <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Restore Default Content</span>
+                      <span>Restore Missing Defaults</span>
                     </button>
                   )}
                 </div>
               </div>
             </div>
           )}
+
+          {activeTab === 'account' && <AccountSecurityEditor />}
 
           {activeTab === 'navbar' && (
             <NavEditor items={content.navItems} onSaved={refreshContent} />
