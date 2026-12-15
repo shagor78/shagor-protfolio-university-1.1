@@ -18,6 +18,7 @@ import {
   clearMemoryAdminSession,
   fetchAdminAuthStatus,
   fetchPortfolioContent,
+  mapFirebaseAuthError,
   seedDefaultPortfolioToFirestore,
   setupInitialAdminCredentials,
   signInAdminWithPassword,
@@ -145,7 +146,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         await loadContent(true);
       }
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Google Sign-In failed.';
+      const msg = mapFirebaseAuthError(error, 'Google Sign-In failed.');
       setAuthError(msg);
       throw error;
     }

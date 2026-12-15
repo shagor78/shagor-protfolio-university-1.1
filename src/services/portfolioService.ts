@@ -53,9 +53,11 @@ import {
   OperationType,
   testFirestoreConnection,
 } from '../firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   ALL_CMS_COLLECTION_KEYS,
   combineDeletedDocIdsMap,
+  formatFirebaseAuthError,
   isAuthorizedAdminEmail,
   isValidDocumentId,
   MAX_DATA_URL_LENGTH,
@@ -1845,34 +1847,14 @@ export async function setupInitialAdminCredentials(
   return { username: data.username };
 }
 
-function mapFirebasePasswordAuthError(err: unknown, fallback: string): string {
+export function mapFirebaseAuthError(err: unknown, fallback: string): string {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code || '')
       : '';
-  if (code === 'auth/operation-not-allowed') {
-    return 'Email/Password sign-in is disabled in Firebase Authentication. Enable it in Firebase Console -> Authentication -> Sign-in method, or use Google Sign-In.';
-  }
-  if (
-    code === 'auth/invalid-credential' ||
-    code === 'auth/wrong-password' ||
-    code === 'auth/user-not-found'
-  ) {
-    return 'Invalid email or password.';
-  }
-  if (code === 'auth/invalid-email') {
-    return 'On static hosting, please enter a valid administrator email address (e.g. shagor.cst@gmail.com).';
-  }
-  if (code === 'auth/too-many-requests') {
-    return 'Too many failed sign-in attempts. Please wait a moment or sign in with Google.';
-  }
-  if (code === 'auth/requires-recent-login') {
-    return 'Please sign out and sign in again to verify your session before changing credentials.';
-  }
-  if (err instanceof Error && err.message) {
-    return err.message;
-  }
-  return fallback;
+  const rawMessage = err instanceof Error && err.message ? err.message : fallback;
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  return formatFirebaseAuthError(code, rawMessage, hostname, firebaseConfig.projectId);
 }
 
 export async function signInAdminWithPassword(
@@ -1911,7 +1893,7 @@ export async function signInAdminWithPassword(
       username: cred.user.displayName || cred.user.email || trimmedId,
     };
   } catch (err) {
-    throw new Error(mapFirebasePasswordAuthError(err, 'Invalid email or password.'));
+    throw new Error(mapFirebaseAuthError(err, 'Invalid email or password.'));
   }
 }
 
@@ -1999,7 +1981,7 @@ export async function updateAdminCredentials(input: {
       note,
     };
   } catch (err) {
-    throw new Error(mapFirebasePasswordAuthError(err, 'Failed to update admin credentials.'));
+    throw new Error(mapFirebaseAuthError(err, 'Failed to update admin credentials.'));
   }
 }
 

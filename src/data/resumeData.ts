@@ -338,7 +338,7 @@ export const HERO_STATS: HeroStat[] = [
   {
     id: 'bsc',
     value: 'B.Sc. in CSE',
-    label: 'Uttara University (2027)',
+    label: 'Uttara University (April 2028 · Ongoing)',
     icon: 'graduation',
     order: 2,
     visibility: 'public',
@@ -460,7 +460,7 @@ export const EDUCATION: EducationItem[] = [
     id: 'uttara-bsc',
     degree: 'Bachelor of Science (B.Sc.) in Computer Science & Engineering',
     institution: 'Uttara University | Dhaka, Bangladesh',
-    period: 'Present — Expected Graduation: 2027',
+    period: 'Ongoing — Expected Graduation: April 2028',
     detail: 'Running undergraduate program focusing on distributed systems, databases, software engineering, and computer networks.',
     order: 0,
     visibility: 'public',

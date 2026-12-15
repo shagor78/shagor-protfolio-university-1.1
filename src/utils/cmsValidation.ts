@@ -24,6 +24,58 @@ export function isAuthorizedAdminEmail(email?: string | null): boolean {
   return BOOTSTRAPPED_ADMIN_EMAILS.some((allowed) => allowed.toLowerCase() === normalized);
 }
 
+export function isValidAdminLoginIdentifier(
+  identifier: string,
+  backend: 'express' | 'firebase',
+): boolean {
+  const trimmed = identifier.trim();
+  if (backend === 'firebase') {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+  }
+  return trimmed.length >= 3;
+}
+
+export function formatFirebaseAuthError(
+  code: string,
+  fallbackMessage: string,
+  hostname?: string,
+  projectId?: string,
+): string {
+  if (code === 'auth/unauthorized-domain') {
+    const host = (hostname || 'this domain').trim();
+    const consoleHint = projectId
+      ? `Firebase Console (${projectId}) → Authentication → Settings → Authorized domains`
+      : 'Firebase Console → Authentication → Settings → Authorized domains';
+    return `Domain "${host}" is not authorized for Google Sign-In yet. Add "${host}" in ${consoleHint}, then try again.`;
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Sign-in popup was blocked by your browser. Please allow popups for this site and click "Sign in with Google Admin" again.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Google Sign-In popup was closed before completing sign-in. Click "Sign in with Google Admin" to try again.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Email/Password sign-in is disabled in Firebase Console. Click "Sign in with Google Admin" above, or enable Email/Password under Firebase Console → Authentication → Sign-in method.';
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return 'Invalid email or password. If you have not linked a Firebase password yet, sign in with Google Admin first.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'On Vercel / static hosting, enter your administrator email address (e.g. shagor.cst@gmail.com) or click "Sign in with Google Admin".';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many failed sign-in attempts. Please wait a moment or click "Sign in with Google Admin".';
+  }
+  if (code === 'auth/requires-recent-login') {
+    return 'Please sign out and sign in again to verify your session before changing credentials.';
+  }
+  return fallbackMessage;
+}
+
 export function isValidDocumentId(id: string): boolean {
   return typeof id === 'string' && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_\-]+$/.test(id);
 }

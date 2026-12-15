@@ -5,10 +5,12 @@ import {
   combineDeletedDocIdsMap,
   computeBlogAnalytics,
   filterPublicItems,
+  formatFirebaseAuthError,
   isAuthorizedAdminEmail,
   isSafeDataUrl,
   isSafeNavTarget,
   isSafeUrl,
+  isValidAdminLoginIdentifier,
   isValidDocumentId,
   mergeCollectionItems,
   mergePortfolioContentNonDestructive,
@@ -273,4 +275,23 @@ test('mergePortfolioContentWithVault preserves custom posts/images and honors de
   );
   assert.deepEqual(combinedDeletes.blogPosts?.sort(), [BLOG_POSTS[1].id, BLOG_POSTS[2].id].sort());
 });
+
+test('isValidAdminLoginIdentifier and formatFirebaseAuthError handle static Firebase vs Express login rules', () => {
+  assert.equal(isValidAdminLoginIdentifier('shagor.admin', 'express'), true);
+  assert.equal(isValidAdminLoginIdentifier('shagor.admin', 'firebase'), false);
+  assert.equal(isValidAdminLoginIdentifier('shagor.cst@gmail.com', 'firebase'), true);
+
+  const unauthDomain = formatFirebaseAuthError(
+    'auth/unauthorized-domain',
+    'Error',
+    'shagor-portfolio.bond',
+    'gen-lang-client-0708274830',
+  );
+  assert.equal(unauthDomain.includes('shagor-portfolio.bond'), true);
+  assert.equal(unauthDomain.includes('Authorized domains'), true);
+
+  const opNotAllowed = formatFirebaseAuthError('auth/operation-not-allowed', 'Error');
+  assert.equal(opNotAllowed.includes('Sign in with Google Admin'), true);
+});
+
 

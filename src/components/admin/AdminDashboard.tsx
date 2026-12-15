@@ -38,7 +38,10 @@ import {
   PortfolioBackupBundle,
   syncLocalAndCloudPortfolio,
 } from '../../services/portfolioService';
-import { computeBlogAnalytics } from '../../utils/cmsValidation';
+import {
+  computeBlogAnalytics,
+  isValidAdminLoginIdentifier,
+} from '../../utils/cmsValidation';
 import { ThemeMode } from '../../utils/portfolioLogic';
 import { ShagorLogoMark } from '../TechIcons';
 import { AccountSecurityEditor } from './AccountSecurityEditor';
@@ -301,8 +304,9 @@ export function AdminDashboard({
   }
 
   if (!isAdmin) {
+    const isFirebaseStatic = authStatus.backend === 'firebase';
     const canOfferFirstSetup = authStatus.backend === 'express' && !authStatus.hasCustomCredentials;
-    const isUsernameValid = loginUsername.trim().length >= 3;
+    const isUsernameValid = isValidAdminLoginIdentifier(loginUsername, authStatus.backend);
     const isPasswordStrong = loginPassword.length >= 8;
     const displayedLoginError = localLoginError || authError;
 
@@ -366,194 +370,258 @@ export function AdminDashboard({
             </h1>
           </div>
 
-          {/* Centered Underline Form */}
-          <form
-            onSubmit={handlePasswordSubmit}
-            className="relative z-10 mx-auto mt-8 w-full max-w-[330px] space-y-5"
-          >
-            <div>
-              <label
-                htmlFor="admin-login-username"
-                className="block text-[11px] font-medium text-slate-300"
-              >
-                {authStatus.backend === 'firebase' ? 'Email' : 'Username or Email'}
-              </label>
-              <div className="relative mt-1 border-b border-white/45 pb-1.5 transition-colors focus-within:border-[#2be0dc]">
-                <input
-                  id="admin-login-username"
-                  type="text"
-                  required
-                  autoComplete="username"
-                  value={loginUsername}
-                  onChange={(e) => setLoginUsername(e.target.value)}
-                  placeholder="shagor.cst@gmail.com"
-                  className="w-full bg-transparent pr-7 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
-                />
-                {isUsernameValid && (
-                  <Check
-                    className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2be0dc]"
-                    aria-hidden="true"
-                  />
-                )}
-              </div>
-              <div className="mt-1 min-h-[16px] text-[11px] font-medium text-[#2be0dc]">
-                {isUsernameValid ? 'Perfect!' : ''}
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="admin-login-password"
-                className="block text-[11px] font-medium text-slate-300"
-              >
-                Password
-              </label>
-              <div className="relative mt-1 border-b border-white/45 pb-1.5 transition-colors focus-within:border-[#2be0dc]">
-                <input
-                  id="admin-login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  autoComplete={setupMode ? 'new-password' : 'current-password'}
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full bg-transparent pr-8 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
-                />
+          <div className="relative z-10 mx-auto mt-7 w-full max-w-[330px] space-y-5">
+            {isFirebaseStatic && (
+              <div className="space-y-3">
                 <button
                   type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-0 top-1/2 -translate-y-1/2 text-[#2be0dc] transition-opacity hover:opacity-80 cursor-pointer"
+                  onClick={() => void handleGoogleSignIn()}
+                  disabled={signingIn}
+                  className="flex w-full items-center justify-center gap-2 rounded-[5px] bg-[#2be0dc] py-2.5 text-sm font-semibold text-[#152436] shadow-lg shadow-[#2be0dc]/20 transition-all hover:bg-[#41ece8] disabled:opacity-60 cursor-pointer"
                 >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
-                  )}
+                  <UserCheck className="h-4 w-4" aria-hidden="true" />
+                  <span>{signingIn ? 'Signing in...' : 'Sign in with Google Admin'}</span>
                 </button>
-              </div>
-              <div className="mt-1 min-h-[16px] text-[11px] font-medium text-[#2be0dc]">
-                {isPasswordStrong
-                  ? 'Your password is strong.'
-                  : loginPassword.length > 0
-                    ? 'Enter at least 8 characters.'
-                    : ''}
-              </div>
-            </div>
+                <p className="text-center text-[11px] text-slate-300/85">
+                  Recommended for Vercel / live site (<span className="text-[#2be0dc]">shagor.cst@gmail.com</span>)
+                </p>
 
-            {setupMode && (
+                {displayedLoginError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-rose-300/35 bg-rose-950/50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-100"
+                  >
+                    {displayedLoginError}
+                  </div>
+                )}
+
+                {user && !isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void signOutAdmin()}
+                    className="flex w-full items-center justify-center gap-2 rounded-[5px] border border-rose-300/25 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 cursor-pointer"
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Sign out ({user.email})</span>
+                  </button>
+                )}
+
+                <div className="flex items-center gap-3 pt-1">
+                  <span className="h-px flex-1 bg-white/15" />
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300/70">
+                    or email &amp; password
+                  </span>
+                  <span className="h-px flex-1 bg-white/15" />
+                </div>
+              </div>
+            )}
+
+            {/* Centered Underline Form */}
+            <form onSubmit={handlePasswordSubmit} className="space-y-5">
               <div>
                 <label
-                  htmlFor="admin-login-confirm-password"
+                  htmlFor="admin-login-username"
                   className="block text-[11px] font-medium text-slate-300"
                 >
-                  Confirm Password
+                  {isFirebaseStatic ? 'Admin Email' : 'Username or Email'}
                 </label>
                 <div className="relative mt-1 border-b border-white/45 pb-1.5 transition-colors focus-within:border-[#2be0dc]">
                   <input
-                    id="admin-login-confirm-password"
-                    type={showPassword ? 'text' : 'password'}
+                    id="admin-login-username"
+                    type={isFirebaseStatic ? 'email' : 'text'}
                     required
-                    autoComplete="new-password"
-                    value={loginConfirmPassword}
-                    onChange={(e) => setLoginConfirmPassword(e.target.value)}
-                    placeholder="Repeat password"
+                    autoComplete="username"
+                    value={loginUsername}
+                    onChange={(e) => setLoginUsername(e.target.value)}
+                    placeholder="shagor.cst@gmail.com"
                     className="w-full bg-transparent pr-7 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
                   />
-                  {loginConfirmPassword.length >= 8 &&
-                    loginConfirmPassword === loginPassword && (
-                      <Check
-                        className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2be0dc]"
-                        aria-hidden="true"
-                      />
+                  {isUsernameValid && (
+                    <Check
+                      className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2be0dc]"
+                      aria-hidden="true"
+                    />
+                  )}
+                </div>
+                <div
+                  className={`mt-1 min-h-[16px] text-[11px] font-medium ${
+                    isUsernameValid
+                      ? 'text-[#2be0dc]'
+                      : isFirebaseStatic && loginUsername.trim().length > 0
+                        ? 'text-amber-200'
+                        : 'text-[#2be0dc]'
+                  }`}
+                >
+                  {isUsernameValid
+                    ? 'Perfect!'
+                    : isFirebaseStatic && loginUsername.trim().length > 0
+                      ? 'Enter full admin email (e.g. shagor.cst@gmail.com)'
+                      : ''}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-login-password"
+                  className="block text-[11px] font-medium text-slate-300"
+                >
+                  Password
+                </label>
+                <div className="relative mt-1 border-b border-white/45 pb-1.5 transition-colors focus-within:border-[#2be0dc]">
+                  <input
+                    id="admin-login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete={setupMode ? 'new-password' : 'current-password'}
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full bg-transparent pr-8 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-0 top-1/2 -translate-y-1/2 text-[#2be0dc] transition-opacity hover:opacity-80 cursor-pointer"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
                     )}
+                  </button>
+                </div>
+                <div className="mt-1 min-h-[16px] text-[11px] font-medium text-[#2be0dc]">
+                  {isPasswordStrong
+                    ? 'Your password is strong.'
+                    : loginPassword.length > 0
+                      ? 'Enter at least 8 characters.'
+                      : ''}
                 </div>
               </div>
-            )}
 
-            {displayedLoginError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-rose-300/35 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-100"
-              >
-                {displayedLoginError}
-              </div>
-            )}
+              {setupMode && (
+                <div>
+                  <label
+                    htmlFor="admin-login-confirm-password"
+                    className="block text-[11px] font-medium text-slate-300"
+                  >
+                    Confirm Password
+                  </label>
+                  <div className="relative mt-1 border-b border-white/45 pb-1.5 transition-colors focus-within:border-[#2be0dc]">
+                    <input
+                      id="admin-login-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="new-password"
+                      value={loginConfirmPassword}
+                      onChange={(e) => setLoginConfirmPassword(e.target.value)}
+                      placeholder="Repeat password"
+                      className="w-full bg-transparent pr-7 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
+                    />
+                    {loginConfirmPassword.length >= 8 &&
+                      loginConfirmPassword === loginPassword && (
+                        <Check
+                          className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2be0dc]"
+                          aria-hidden="true"
+                        />
+                      )}
+                  </div>
+                </div>
+              )}
 
-            <button
-              type="submit"
-              disabled={signingIn}
-              className="mt-2 w-full rounded-[5px] bg-[#2be0dc] py-2.5 text-sm font-semibold text-[#152436] shadow-lg shadow-[#2be0dc]/20 transition-all hover:bg-[#41ece8] disabled:opacity-60 cursor-pointer"
-            >
-              {signingIn
-                ? 'Please wait...'
-                : setupMode
-                  ? 'Save & Sign in'
-                  : 'Sign in'}
-            </button>
-
-            <div className="flex flex-col items-center gap-2.5 pt-1 text-center">
-              <button
-                type="button"
-                onClick={() => setShowForgotHelp((prev) => !prev)}
-                className="text-xs font-medium text-slate-200 transition-colors hover:text-[#2be0dc] cursor-pointer"
-              >
-                Forget My Password
-              </button>
-
-              {canOfferFirstSetup && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSetupMode((prev) => !prev);
-                    setLocalLoginError(null);
-                  }}
-                  className="text-xs font-semibold text-[#2be0dc] underline-offset-4 hover:underline cursor-pointer"
+              {!isFirebaseStatic && displayedLoginError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-rose-300/35 bg-rose-950/50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-100"
                 >
-                  {setupMode
-                    ? 'Already have credentials? Sign in'
-                    : 'First time? Set Username & Password'}
-                </button>
-              )}
-
-              {showForgotHelp && (
-                <div className="w-full rounded-lg border border-white/15 bg-[#383b50] px-3.5 py-2.5 text-left text-[11px] leading-relaxed text-slate-200">
-                  Sign in below using your verified <strong>Google Administrator</strong> account, then open <strong>Username &amp; Password</strong> inside the Admin Panel to set a new username and password anytime.
+                  {displayedLoginError}
                 </div>
               )}
-            </div>
-
-            <div className="pt-2">
-              <div className="flex items-center gap-3 pb-3">
-                <span className="h-px flex-1 bg-white/15" />
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300/70">
-                  or
-                </span>
-                <span className="h-px flex-1 bg-white/15" />
-              </div>
 
               <button
-                type="button"
-                onClick={() => void handleGoogleSignIn()}
+                type="submit"
                 disabled={signingIn}
-                className="flex w-full items-center justify-center gap-2 rounded-[5px] border border-white/20 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/10 disabled:opacity-60 cursor-pointer"
+                className={
+                  isFirebaseStatic
+                    ? 'mt-2 flex w-full items-center justify-center rounded-[5px] border border-white/25 bg-white/10 py-2.5 text-sm font-semibold text-white transition-all hover:bg-white/15 disabled:opacity-60 cursor-pointer'
+                    : 'mt-2 w-full rounded-[5px] bg-[#2be0dc] py-2.5 text-sm font-semibold text-[#152436] shadow-lg shadow-[#2be0dc]/20 transition-all hover:bg-[#41ece8] disabled:opacity-60 cursor-pointer'
+                }
               >
-                <UserCheck className="h-3.5 w-3.5 text-[#2be0dc]" aria-hidden="true" />
-                <span>Sign in with Google Admin</span>
+                {signingIn
+                  ? 'Please wait...'
+                  : setupMode
+                    ? 'Save & Sign in'
+                    : isFirebaseStatic
+                      ? 'Sign in with Email & Password'
+                      : 'Sign in'}
               </button>
 
-              {user && !isAdmin && (
+              <div className="flex flex-col items-center gap-2.5 pt-1 text-center">
                 <button
                   type="button"
-                  onClick={() => void signOutAdmin()}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-[5px] border border-rose-300/25 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 cursor-pointer"
+                  onClick={() => setShowForgotHelp((prev) => !prev)}
+                  className="text-xs font-medium text-slate-200 transition-colors hover:text-[#2be0dc] cursor-pointer"
                 >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Sign out ({user.email})</span>
+                  Forget My Password
                 </button>
+
+                {canOfferFirstSetup && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSetupMode((prev) => !prev);
+                      setLocalLoginError(null);
+                    }}
+                    className="text-xs font-semibold text-[#2be0dc] underline-offset-4 hover:underline cursor-pointer"
+                  >
+                    {setupMode
+                      ? 'Already have credentials? Sign in'
+                      : 'First time? Set Username & Password'}
+                  </button>
+                )}
+
+                {showForgotHelp && (
+                  <div className="w-full rounded-lg border border-white/15 bg-[#383b50] px-3.5 py-2.5 text-left text-[11px] leading-relaxed text-slate-200">
+                    Sign in using your verified <strong>Google Administrator</strong> account (<strong>shagor.cst@gmail.com</strong>), then open <strong>Username &amp; Password</strong> inside the Admin Panel to set or update a password anytime.
+                  </div>
+                )}
+              </div>
+
+              {!isFirebaseStatic && (
+                <div className="pt-2">
+                  <div className="flex items-center gap-3 pb-3">
+                    <span className="h-px flex-1 bg-white/15" />
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-300/70">
+                      or
+                    </span>
+                    <span className="h-px flex-1 bg-white/15" />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleGoogleSignIn()}
+                    disabled={signingIn}
+                    className="flex w-full items-center justify-center gap-2 rounded-[5px] border border-white/20 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/10 disabled:opacity-60 cursor-pointer"
+                  >
+                    <UserCheck className="h-3.5 w-3.5 text-[#2be0dc]" aria-hidden="true" />
+                    <span>Sign in with Google Admin</span>
+                  </button>
+
+                  {user && !isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => void signOutAdmin()}
+                      className="mt-2 flex w-full items-center justify-center gap-2 rounded-[5px] border border-rose-300/25 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/20 cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Sign out ({user.email})</span>
+                    </button>
+                  )}
+                </div>
               )}
-            </div>
-          </form>
+            </form>
+          </div>
 
           {/* Bottom Centered Footer Links */}
           <div className="relative z-10 mt-10 flex items-center justify-center gap-3 text-[11px] text-slate-300/80">

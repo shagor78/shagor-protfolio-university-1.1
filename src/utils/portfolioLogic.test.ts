@@ -58,9 +58,11 @@ test('filterSkillCategories filters by group and search query accurately includi
   assert.equal(emptySearch.length, 0);
 });
 
-test('resume metadata includes updated KPI label, Uttara University location, Blog Post nav label, training courses, and 4 experience cards', () => {
+test('resume metadata includes updated KPI label, Uttara University location and April 2028 graduation, Blog Post nav label, training courses, and 4 experience cards', () => {
   assert.equal(HERO_STATS[0].label, 'DevOps & Cloud Engineering');
+  assert.equal(HERO_STATS[2].label, 'Uttara University (April 2028 · Ongoing)');
   assert.equal(EDUCATION[0].institution, 'Uttara University | Dhaka, Bangladesh');
+  assert.equal(EDUCATION[0].period, 'Ongoing — Expected Graduation: April 2028');
   assert.equal(EXPERIENCES.length, 4);
   assert.equal(TRAINING_COURSES.length, 4);
   assert.ok(TRAINING_COURSES.some((c) => c.title.includes('CCNA') && c.provider === 'Atova Technology'));
