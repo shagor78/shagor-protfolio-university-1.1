@@ -4,12 +4,17 @@ import {
   BookOpen,
   Eye,
   FileText,
+  MessageSquare,
+  Send,
   ThumbsUp,
   X,
 } from 'lucide-react';
-import { BlogPost } from '../data/resumeData';
+import { BlogComment, BlogPost } from '../data/resumeData';
 import { usePortfolio } from '../context/PortfolioContext';
 import {
+  addBlogComment,
+  fetchBlogComments,
+  formatCmsError,
   incrementBlogPostView,
   toggleBlogPostLike,
 } from '../services/portfolioService';
@@ -21,6 +26,7 @@ interface BlogSectionProps {
 
 const LIKED_STORAGE_KEY = 'portfolio_liked_posts_v1';
 const VIEWED_SESSION_KEY = 'portfolio_viewed_posts_v1';
+const COMMENTER_NAME_KEY = 'portfolio_commenter_name_v1';
 
 function readStorageIdList(storage: Storage, key: string): string[] {
   try {
@@ -41,6 +47,13 @@ function writeStorageIdList(storage: Storage, key: string, ids: string[]) {
   }
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'R';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
   const { publicContent } = usePortfolio();
   const { settings, blogPosts } = publicContent;
@@ -51,6 +64,21 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
   );
   const [likeOffsets, setLikeOffsets] = useState<Record<string, number>>({});
   const [viewOffsets, setViewOffsets] = useState<Record<string, number>>({});
+  const [commentsByPost, setCommentsByPost] = useState<Record<string, BlogComment[]>>({});
+  const [openCommentsPostIds, setOpenCommentsPostIds] = useState<Record<string, boolean>>({});
+  const [savedAuthorName, setSavedAuthorName] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem(COMMENTER_NAME_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [draftNames, setDraftNames] = useState<Record<string, string>>({});
+  const [draftTexts, setDraftTexts] = useState<Record<string, string>>({});
+  const [commentSubmitting, setCommentSubmitting] = useState<Record<string, boolean>>({});
+  const [commentError, setCommentError] = useState<Record<string, string | null>>({});
+
   const recordedViewsRef = useRef<Set<string>>(new Set());
 
   const visiblePosts = blogPosts;
@@ -85,6 +113,27 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
     }
   }, [visiblePosts]);
 
+  // Fetch comments for visible posts
+  useEffect(() => {
+    if (visiblePosts.length === 0) return;
+    let active = true;
+    const postIds = visiblePosts.map((p) => p.id);
+    fetchBlogComments(postIds)
+      .then((all) => {
+        if (!active) return;
+        const grouped: Record<string, BlogComment[]> = {};
+        for (const comment of all) {
+          if (!grouped[comment.postId]) grouped[comment.postId] = [];
+          grouped[comment.postId].push(comment);
+        }
+        setCommentsByPost(grouped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [visiblePosts]);
+
   useEffect(() => {
     if (!activePost) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -112,8 +161,151 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
     void toggleBlogPostLike(postId, delta);
   };
 
+  const handleSubmitComment = async (e: React.FormEvent, postId: string) => {
+    e.preventDefault();
+    const authorName = (draftNames[postId] ?? savedAuthorName).trim();
+    const text = (draftTexts[postId] ?? '').trim();
+
+    if (authorName.length < 2) {
+      setCommentError((prev) => ({
+        ...prev,
+        [postId]: 'Please enter your name (at least 2 characters).',
+      }));
+      return;
+    }
+    if (text.length < 2) {
+      setCommentError((prev) => ({
+        ...prev,
+        [postId]: 'Please write a comment (at least 2 characters).',
+      }));
+      return;
+    }
+
+    setCommentError((prev) => ({ ...prev, [postId]: null }));
+    setCommentSubmitting((prev) => ({ ...prev, [postId]: true }));
+    try {
+      const created = await addBlogComment(postId, { authorName, text });
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [postId]: [...(prev[postId] || []), created],
+      }));
+      setSavedAuthorName(authorName);
+      try {
+        window.localStorage.setItem(COMMENTER_NAME_KEY, authorName);
+      } catch {
+        // Ignore storage errors
+      }
+      setDraftTexts((prev) => ({ ...prev, [postId]: '' }));
+      setOpenCommentsPostIds((prev) => ({ ...prev, [postId]: true }));
+    } catch (err) {
+      setCommentError((prev) => ({
+        ...prev,
+        [postId]: formatCmsError(err, 'Could not submit your comment.'),
+      }));
+    } finally {
+      setCommentSubmitting((prev) => ({ ...prev, [postId]: false }));
+    }
+  };
+
   const getViews = (post: BlogPost) => Math.max(0, (post.views || 0) + (viewOffsets[post.id] || 0));
   const getLikes = (post: BlogPost) => Math.max(0, (post.likes || 0) + (likeOffsets[post.id] || 0));
+  const getComments = (postId: string) => commentsByPost[postId] || [];
+
+  const renderCommentsBlock = (postId: string) => {
+    const postComments = getComments(postId);
+    const authorValue = draftNames[postId] ?? savedAuthorName;
+    const textValue = draftTexts[postId] ?? '';
+    const submitting = Boolean(commentSubmitting[postId]);
+    const errMsg = commentError[postId];
+
+    return (
+      <div className="border-t border-white/10 bg-[#071133]/55 px-5 py-4 space-y-4">
+        <div className="text-xs font-semibold text-slate-300">
+          Comments ({postComments.length})
+        </div>
+
+        {postComments.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            No comments yet. Be the first to share your thoughts!
+          </p>
+        ) : (
+          <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+            {postComments.map((comment) => (
+              <div
+                key={comment.id}
+                className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-[#0b1947]/80 px-3.5 py-2.5"
+              >
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-sky-400/30 bg-sky-500/15 text-[11px] font-bold text-sky-300">
+                  {getInitials(comment.authorName)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-white">{comment.authorName}</span>
+                    <span className="text-[11px] text-slate-400">
+                      {new Date(comment.createdAt).toLocaleDateString(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-200">
+                    {comment.text}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <form onSubmit={(e) => void handleSubmitComment(e, postId)} className="space-y-2.5">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <input
+              type="text"
+              value={authorValue}
+              onChange={(e) =>
+                setDraftNames((prev) => ({ ...prev, [postId]: e.target.value }))
+              }
+              placeholder="Your Name"
+              aria-label="Your Name"
+              maxLength={80}
+              className="rounded-xl border border-white/15 bg-[#0b1947] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
+            />
+            <div className="flex gap-2 sm:col-span-2">
+              <input
+                type="text"
+                value={textValue}
+                onChange={(e) =>
+                  setDraftTexts((prev) => ({ ...prev, [postId]: e.target.value }))
+                }
+                placeholder="Write a comment..."
+                aria-label="Write a comment"
+                maxLength={1000}
+                className="min-w-0 flex-1 rounded-xl border border-white/15 bg-[#0b1947] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-400 disabled:opacity-60 cursor-pointer"
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{submitting ? 'Posting...' : 'Post'}</span>
+              </button>
+            </div>
+          </div>
+
+          {errMsg && (
+            <div
+              role="alert"
+              className="rounded-lg border border-rose-400/35 bg-rose-950/40 px-3 py-1.5 text-xs text-rose-200"
+            >
+              {errMsg}
+            </div>
+          )}
+        </form>
+      </div>
+    );
+  };
 
   return (
     <section
@@ -189,6 +381,8 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
               const isLiked = likedIds.includes(post.id);
               const viewCount = getViews(post);
               const likeCount = getLikes(post);
+              const commentCount = getComments(post.id).length;
+              const commentsOpen = Boolean(openCommentsPostIds[post.id]);
               const hasExtendedNotes = post.content.length > 0 || post.keyTakeaways.length > 0;
 
               return (
@@ -260,14 +454,31 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
                     </div>
                   )}
 
-                  {/* Views & Likes Counts Summary */}
-                  <div className="flex items-center justify-between px-5 py-2.5 text-xs text-slate-400">
-                    <span className="inline-flex items-center gap-1.5 tabular-nums">
-                      <ThumbsUp className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-                      <span>
-                        {likeCount} {likeCount === 1 ? 'Like' : 'Likes'}
+                  {/* Views, Likes & Comments Counts Summary */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 text-xs text-slate-400">
+                    <div className="flex items-center gap-4">
+                      <span className="inline-flex items-center gap-1.5 tabular-nums">
+                        <ThumbsUp className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                        <span>
+                          {likeCount} {likeCount === 1 ? 'Like' : 'Likes'}
+                        </span>
                       </span>
-                    </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenCommentsPostIds((prev) => ({
+                            ...prev,
+                            [post.id]: !prev[post.id],
+                          }))
+                        }
+                        className="inline-flex items-center gap-1.5 tabular-nums hover:text-white cursor-pointer"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                        <span>
+                          {commentCount} {commentCount === 1 ? 'Comment' : 'Comments'}
+                        </span>
+                      </button>
+                    </div>
                     <span className="inline-flex items-center gap-1.5 tabular-nums">
                       <Eye className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                       <span>
@@ -277,7 +488,7 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
                   </div>
 
                   {/* Interactive Footer Actions */}
-                  <div className="grid grid-cols-2 border-t border-white/10 divide-x divide-white/10">
+                  <div className="grid grid-cols-3 border-t border-white/10 divide-x divide-white/10">
                     <button
                       type="button"
                       onClick={() => handleToggleLike(post.id)}
@@ -297,13 +508,34 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
 
                     <button
                       type="button"
+                      onClick={() =>
+                        setOpenCommentsPostIds((prev) => ({
+                          ...prev,
+                          [post.id]: !prev[post.id],
+                        }))
+                      }
+                      aria-expanded={commentsOpen}
+                      className={`flex items-center justify-center gap-2 py-3 text-xs font-semibold transition-colors cursor-pointer sm:text-sm ${
+                        commentsOpen
+                          ? 'bg-sky-500/15 text-sky-300'
+                          : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      }`}
+                    >
+                      <MessageSquare className="h-4 w-4 text-sky-300" aria-hidden="true" />
+                      <span>Comment</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setActivePost(post)}
                       className="flex items-center justify-center gap-2 py-3 text-xs font-semibold text-slate-300 transition-colors hover:bg-white/5 hover:text-white cursor-pointer sm:text-sm"
                     >
                       <FileText className="h-4 w-4 text-sky-300" aria-hidden="true" />
-                      <span>{settings.blogReadMoreLabel || 'Read Full Note'}</span>
+                      <span className="truncate">{settings.blogReadMoreLabel || 'Read Full Note'}</span>
                     </button>
                   </div>
+
+                  {commentsOpen && renderCommentsBlock(post.id)}
                 </article>
               );
             })}
@@ -334,6 +566,8 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
                   <span className="tabular-nums">{getViews(activePost)} views</span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums">{getLikes(activePost)} likes</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{getComments(activePost.id).length} comments</span>
                 </div>
                 <h3
                   id="blog-modal-title"
@@ -401,7 +635,11 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
               </div>
             )}
 
-            <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
+            <div className="mt-6 -mx-6 sm:-mx-8">
+              {renderCommentsBlock(activePost.id)}
+            </div>
+
+            <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-4">
               <button
                 type="button"
                 onClick={() => handleToggleLike(activePost.id)}

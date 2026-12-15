@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Download,
   Edit3,
   ExternalLink,
   Eye,
@@ -7,6 +8,7 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  MessageSquare,
   Plus,
   Save,
   ThumbsUp,
@@ -14,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BlogComment,
   BlogPost,
   EducationItem,
   ExperienceItem,
@@ -25,7 +28,10 @@ import {
   VisibilityStatus,
 } from '../../data/resumeData';
 import {
+  deleteBlogComment,
   deleteCmsDocument,
+  fetchBlogComments,
+  formatCmsError,
   saveBlogPost,
   saveEducationItem,
   saveExperienceItem,
@@ -569,6 +575,13 @@ export function EducationEditor({
   );
 }
 
+function deriveTitleFromFileName(fileName: string): string {
+  const withoutExt = fileName.replace(/\.[^.]+$/, '');
+  const spaced = withoutExt.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!spaced) return '';
+  return spaced.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 export function TrainingCoursesEditor({
   items,
   onSaved,
@@ -583,7 +596,11 @@ export function TrainingCoursesEditor({
   const isPdfCourse = (url: string, fileName?: string) => {
     const cleanUrl = url.trim().toLowerCase().split('?')[0];
     const cleanFile = (fileName || '').trim().toLowerCase();
-    return cleanUrl.endsWith('.pdf') || cleanFile.endsWith('.pdf');
+    return (
+      cleanUrl.startsWith('data:application/pdf') ||
+      cleanUrl.endsWith('.pdf') ||
+      cleanFile.endsWith('.pdf')
+    );
   };
 
   const startNew = () => {
@@ -612,7 +629,7 @@ export function TrainingCoursesEditor({
       await saveTrainingCourse({
         ...editing,
         title: editing.title.trim(),
-        provider: editing.provider.trim() || 'Provider',
+        provider: editing.provider.trim() || 'Certification',
         certificateImage: editing.certificateImage.trim(),
         certificateFileName: editing.certificateFileName.trim(),
       });
@@ -622,7 +639,7 @@ export function TrainingCoursesEditor({
     } catch (err) {
       setStatus({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to save training course.',
+        text: formatCmsError(err, 'Failed to save training course.'),
       });
     } finally {
       setSaving(false);
@@ -666,14 +683,17 @@ export function TrainingCoursesEditor({
           <MediaUploadField
             id="crs-upload"
             label="Certificate File (Image or PDF)"
-            helperText="Accepted: PNG, JPG, WEBP, SVG, or PDF up to 15 MB"
+            helperText="Accepted: PNG, JPG, WEBP, SVG, or PDF (auto-optimized for cloud sync)"
             kind="certificate"
             accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf,.pdf,.png,.jpg,.jpeg,.webp,.svg"
             value={editing.certificateImage}
             fileName={editing.certificateFileName}
             onUploaded={async ({ url, fileName }) => {
+              const suggestedTitle = editing.title.trim() || deriveTitleFromFileName(fileName);
               const updated: TrainingCourseItem = {
                 ...editing,
+                title: suggestedTitle,
+                provider: editing.provider.trim() || 'Certification',
                 certificateImage: url,
                 certificateFileName: fileName,
               };
@@ -689,7 +709,7 @@ export function TrainingCoursesEditor({
                 } catch (err) {
                   setStatus({
                     type: 'err',
-                    text: err instanceof Error ? err.message : 'Uploaded, but saving failed. Click Save Course to retry.',
+                    text: formatCmsError(err, 'Uploaded, but saving failed. Click Save Course to retry.'),
                   });
                 } finally {
                   setSaving(false);
@@ -720,6 +740,7 @@ export function TrainingCoursesEditor({
       <div className="divide-y divide-white/10">
         {items.map((item) => {
           const isPdf = isPdfCourse(item.certificateImage, item.certificateFileName);
+          const isDataUrl = item.certificateImage.trim().toLowerCase().startsWith('data:');
           return (
             <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -747,16 +768,28 @@ export function TrainingCoursesEditor({
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {item.certificateImage && (
-                  <a
-                    href={item.certificateImage}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`View ${item.title} certificate in a new tab`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 hover:text-white"
-                  >
-                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    <span>View</span>
-                  </a>
+                  isDataUrl ? (
+                    <a
+                      href={item.certificateImage}
+                      download={item.certificateFileName || `${item.title}.${isPdf ? 'pdf' : 'png'}`}
+                      aria-label={`Download ${item.title} certificate`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 hover:text-white"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      <span>Download</span>
+                    </a>
+                  ) : (
+                    <a
+                      href={item.certificateImage}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`View ${item.title} certificate in a new tab`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 hover:text-white"
+                    >
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      <span>View</span>
+                    </a>
+                  )
                 )}
                 <ItemActions
                   id={item.id}
@@ -771,7 +804,7 @@ export function TrainingCoursesEditor({
                       await saveTrainingCourse({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
                       await onSaved();
                     } catch (err) {
-                      setStatus({ type: 'err', text: err instanceof Error ? err.message : 'Failed to update visibility.' });
+                      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to update visibility.') });
                     }
                   }}
                   onDelete={async () => {
@@ -779,7 +812,7 @@ export function TrainingCoursesEditor({
                       await deleteCmsDocument('trainingCourses', item.id);
                       await onSaved();
                     } catch (err) {
-                      setStatus({ type: 'err', text: err instanceof Error ? err.message : 'Failed to delete course.' });
+                      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete course.') });
                     }
                   }}
                 />
@@ -1232,8 +1265,32 @@ export function BlogPostsEditor({
   const [takeawaysText, setTakeawaysText] = useState('');
   const [contentText, setContentText] = useState('');
   const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [commentsByPost, setCommentsByPost] = useState<Record<string, BlogComment[]>>({});
+  const [expandedCommentsPostId, setExpandedCommentsPostId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const ids = items.map((p) => p.id);
+    if (ids.length === 0) return;
+    let active = true;
+    fetchBlogComments(ids)
+      .then((all) => {
+        if (!active) return;
+        const grouped: Record<string, BlogComment[]> = {};
+        for (const c of all) {
+          if (!grouped[c.postId]) grouped[c.postId] = [];
+          grouped[c.postId].push(c);
+        }
+        setCommentsByPost(grouped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [items]);
 
   const openEditor = (item: BlogPost) => {
+    setStatus(null);
     setEditing({ ...item });
     setTakeawaysText(joinLines(item.keyTakeaways));
     setContentText(joinLines(item.content));
@@ -1259,8 +1316,13 @@ export function BlogPostsEditor({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing || !editing.title.trim() || !editing.excerpt.trim()) return;
+    if (!editing) return;
+    if (!editing.title.trim() || !editing.excerpt.trim()) {
+      setStatus({ type: 'err', text: 'Please enter a short title and description.' });
+      return;
+    }
     setSaving(true);
+    setStatus(null);
     try {
       await saveBlogPost({
         ...editing,
@@ -1269,8 +1331,24 @@ export function BlogPostsEditor({
       });
       await onSaved();
       setEditing(null);
+      setStatus({ type: 'ok', text: 'Blog post saved.' });
+    } catch (err) {
+      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to save blog post.') });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteComment = async (postId: string, commentId: string) => {
+    try {
+      await deleteBlogComment(postId, commentId);
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [postId]: (prev[postId] || []).filter((c) => c.id !== commentId),
+      }));
+      setStatus({ type: 'ok', text: 'Comment removed.' });
+    } catch (err) {
+      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to remove comment.') });
     }
   };
 
@@ -1280,7 +1358,7 @@ export function BlogPostsEditor({
         <div>
           <h3 className="text-base font-bold text-white">Social-Style Blog Posts ({items.length})</h3>
           <p className="text-xs text-slate-400">
-            Create posts with a short title, description, and an uploaded photo or video — displayed in a social feed with live views &amp; likes.
+            Create posts with a short title, description, photo or video, and moderate reader comments.
           </p>
         </div>
         <button type="button" onClick={startNew} className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
@@ -1288,6 +1366,8 @@ export function BlogPostsEditor({
           <span>Create New Post</span>
         </button>
       </div>
+
+      <StatusAlert message={status} />
 
       {editing && (
         <form onSubmit={handleSave} className="rounded-xl border border-sky-400/35 bg-[#071133] p-5 space-y-4">
@@ -1359,7 +1439,7 @@ export function BlogPostsEditor({
           <MediaUploadField
             id="blg-media-upload"
             label="Post Photo or Video (Optional)"
-            helperText="Accepted: PNG, JPG, WEBP, GIF, MP4, WEBM, MOV up to 30 MB"
+            helperText="Accepted: PNG, JPG, WEBP, GIF, MP4, WEBM, MOV"
             kind="blog"
             accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
             value={editing.mediaUrl}
@@ -1405,56 +1485,119 @@ export function BlogPostsEditor({
       )}
 
       <div className="divide-y divide-white/10">
-        {items.map((item) => (
-          <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#071133]">
-                {item.mediaUrl && item.mediaType === 'video' ? (
-                  <Film className="h-4 w-4 text-violet-300" aria-hidden="true" />
-                ) : item.mediaUrl && item.mediaType === 'image' ? (
-                  <img
-                    src={item.mediaUrl}
-                    alt={item.title}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <ImageIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                )}
-              </div>
+        {items.map((item) => {
+          const postComments = commentsByPost[item.id] || [];
+          const commentsExpanded = expandedCommentsPostId === item.id;
+          return (
+            <div key={item.id} className="py-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-[#071133]">
+                    {item.mediaUrl && item.mediaType === 'video' ? (
+                      <Film className="h-4 w-4 text-violet-300" aria-hidden="true" />
+                    ) : item.mediaUrl && item.mediaType === 'image' ? (
+                      <img
+                        src={item.mediaUrl}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <ImageIcon className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                    )}
+                  </div>
 
-              <div className="min-w-0">
-                <div className="truncate text-sm font-bold text-white">{item.title}</div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-slate-400 tabular-nums">
-                  <span>{item.category} · {item.date}</span>
-                  <span className="inline-flex items-center gap-1 text-sky-300">
-                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                    {item.views || 0} views
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-emerald-300">
-                    <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    {item.likes || 0} likes
-                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-white">{item.title}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-slate-400 tabular-nums">
+                      <span>{item.category} · {item.date}</span>
+                      <span className="inline-flex items-center gap-1 text-sky-300">
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        {item.views || 0} views
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-emerald-300">
+                        <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        {item.likes || 0} likes
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedCommentsPostId(commentsExpanded ? null : item.id)
+                        }
+                        className="inline-flex items-center gap-1 text-sky-300 hover:underline cursor-pointer"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{postComments.length} comments</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
 
-            <ItemActions
-              id={item.id}
-              label={item.title}
-              visibility={item.visibility}
-              onEdit={() => openEditor(item)}
-              onToggleVisibility={async () => {
-                await saveBlogPost({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                await onSaved();
-              }}
-              onDelete={async () => {
-                await deleteCmsDocument('blogPosts', item.id);
-                await onSaved();
-              }}
-            />
-          </div>
-        ))}
+                <ItemActions
+                  id={item.id}
+                  label={item.title}
+                  visibility={item.visibility}
+                  onEdit={() => openEditor(item)}
+                  onToggleVisibility={async () => {
+                    await saveBlogPost({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                    await onSaved();
+                  }}
+                  onDelete={async () => {
+                    await deleteCmsDocument('blogPosts', item.id);
+                    await onSaved();
+                  }}
+                />
+              </div>
+
+              {commentsExpanded && (
+                <div className="rounded-xl border border-white/10 bg-[#071133]/75 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
+                    <span>Comments on &ldquo;{item.title}&rdquo; ({postComments.length})</span>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedCommentsPostId(null)}
+                      className="text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      Hide
+                    </button>
+                  </div>
+                  {postComments.length === 0 ? (
+                    <p className="text-xs text-slate-400">No comments yet on this post.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {postComments.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-start justify-between gap-3 rounded-lg border border-white/10 bg-[#0b1947]/70 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-white">
+                              {c.authorName}{' '}
+                              <span className="font-normal text-slate-400">
+                                · {new Date(c.createdAt).toLocaleDateString()}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-xs text-slate-300 whitespace-pre-wrap break-words">
+                              {c.text}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteComment(item.id, c.id)}
+                            aria-label={`Delete comment by ${c.authorName}`}
+                            className="shrink-0 rounded-lg border border-rose-400/25 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

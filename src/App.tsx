@@ -35,11 +35,11 @@ function getInitialProjectId(): string | null {
 }
 
 function getInitialTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'light';
   try {
     return resolveThemeMode(window.localStorage.getItem(THEME_STORAGE_KEY));
   } catch {
-    return 'dark';
+    return 'light';
   }
 }
 
@@ -183,12 +183,15 @@ function PortfolioShell() {
   if (viewMode === 'admin') {
     return (
       <AdminDashboard
+        theme={theme}
+        onThemeChange={handleThemeChange}
         onBackToSite={() => {
           setViewMode('portfolio');
           setActiveSection('home');
           if (
             window.location.hash === '#admin' ||
             window.location.pathname === '/admin' ||
+            window.location.pathname === '//admin' ||
             window.location.search.includes('admin=1')
           ) {
             window.history.replaceState(null, '', '/');
@@ -202,7 +205,9 @@ function PortfolioShell() {
   return (
     <div
       data-theme={theme}
-      className="portfolio-theme-root min-h-screen bg-[#071133] text-slate-100"
+      className={`portfolio-theme-root min-h-screen ${
+        theme === 'light' ? 'bg-[#fdf6f0] text-[#1f1d24]' : 'bg-[#071133] text-slate-100'
+      }`}
     >
       <Navbar
         activeSection={activeSection}
@@ -277,6 +282,9 @@ function PortfolioShell() {
               type="button"
               onClick={() => {
                 setViewMode('admin');
+                if (window.location.pathname !== '/admin') {
+                  window.history.pushState(null, '', '/admin');
+                }
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition-colors hover:border-sky-400/50 hover:text-white cursor-pointer"

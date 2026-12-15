@@ -39,8 +39,15 @@ function inferPreviewKind(
   if (hint === 'video') return 'video';
   const cleanUrl = url.trim().toLowerCase().split('?')[0];
   const cleanName = (fileName || '').trim().toLowerCase();
-  if (cleanUrl.endsWith('.pdf') || cleanName.endsWith('.pdf')) return 'pdf';
   if (
+    cleanUrl.startsWith('data:application/pdf') ||
+    cleanUrl.endsWith('.pdf') ||
+    cleanName.endsWith('.pdf')
+  ) {
+    return 'pdf';
+  }
+  if (
+    cleanUrl.startsWith('data:video/') ||
     cleanUrl.endsWith('.mp4') ||
     cleanUrl.endsWith('.webm') ||
     cleanUrl.endsWith('.mov') ||
@@ -72,6 +79,7 @@ export function MediaUploadField({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const previewKind = inferPreviewKind(value, fileName, mediaTypeHint);
+  const isEmbeddedDataUrl = value.trim().toLowerCase().startsWith('data:');
 
   const handleFileSelected = async (file: File | undefined) => {
     if (!file) return;
@@ -140,10 +148,17 @@ export function MediaUploadField({
           </div>
           <div className="min-w-0">
             <div className="truncate text-xs font-semibold text-white">
-              {fileName || (value ? value.split('/').pop() : 'No file uploaded yet')}
+              {fileName ||
+                (isEmbeddedDataUrl
+                  ? 'Embedded file ready'
+                  : value
+                    ? value.split('/').pop()
+                    : 'No file uploaded yet')}
             </div>
             <div className="truncate text-[11px] text-slate-400">
-              {value || 'Select a file from your computer'}
+              {isEmbeddedDataUrl
+                ? 'Uploaded file stored inline for cloud persistence'
+                : value || 'Select a file from your computer'}
             </div>
           </div>
         </div>
@@ -172,9 +187,13 @@ export function MediaUploadField({
       {onUrlChange && (
         <input
           type="text"
-          value={value}
+          value={isEmbeddedDataUrl ? '' : value}
           onChange={(e) => onUrlChange(e.target.value)}
-          placeholder="Or paste /uploads/... or https://... URL"
+          placeholder={
+            isEmbeddedDataUrl
+              ? 'Uploaded file embedded inline (or paste https://... URL to replace)'
+              : 'Or paste /uploads/... or https://... URL'
+          }
           aria-label={`${label} URL`}
           className="w-full rounded-lg border border-white/15 bg-[#071133] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
         />
@@ -221,17 +240,30 @@ export function MediaUploadField({
           <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#071133] px-3 py-2 text-xs">
             <span className="inline-flex min-w-0 items-center gap-2 text-slate-200">
               <FileText className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
-              <span className="truncate">PDF ready: {fileName || value.split('/').pop()}</span>
+              <span className="truncate">
+                PDF ready: {fileName || (isEmbeddedDataUrl ? 'certificate.pdf' : value.split('/').pop())}
+              </span>
             </span>
-            <a
-              href={value}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center gap-1 font-semibold text-sky-300 hover:text-white"
-            >
-              <span>Open in New Tab</span>
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            </a>
+            {!isEmbeddedDataUrl ? (
+              <a
+                href={value}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 font-semibold text-sky-300 hover:text-white"
+              >
+                <span>Open in New Tab</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            ) : (
+              <a
+                href={value}
+                download={fileName || 'document.pdf'}
+                className="inline-flex shrink-0 items-center gap-1 font-semibold text-sky-300 hover:text-white"
+              >
+                <span>Download PDF</span>
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
           </div>
           <PdfCanvasViewer url={value} fileName={fileName} maxPages={1} compact />
         </div>

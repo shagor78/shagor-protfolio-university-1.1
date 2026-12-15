@@ -4,6 +4,8 @@ import { BLOG_POSTS, DEFAULT_SITE_SETTINGS, PROJECTS, SKILL_CATEGORIES } from '.
 import {
   computeBlogAnalytics,
   filterPublicItems,
+  isAuthorizedAdminEmail,
+  isSafeDataUrl,
   isSafeNavTarget,
   isSafeUrl,
   isValidDocumentId,
@@ -137,4 +139,14 @@ test('sortByOrder and filterPublicItems keep published items ordered correctly',
 test('splitLines and normalizeStringList trim blanks cleanly', () => {
   assert.deepEqual(splitLines('  one \n\n two \r\n three '), ['one', 'two', 'three']);
   assert.deepEqual(normalizeStringList(['  ', 'AWS', 'Docker'], 2, 10), ['AWS', 'Docker']);
+});
+
+test('isAuthorizedAdminEmail and isSafeDataUrl validate admin emails and safe image/PDF data URLs', () => {
+  assert.equal(isAuthorizedAdminEmail('infopersonal.wrok@gmail.com'), true);
+  assert.equal(isAuthorizedAdminEmail('SHAGOR.CST@GMAIL.COM'), true);
+  assert.equal(isAuthorizedAdminEmail('random@example.com'), false);
+
+  assert.equal(isSafeDataUrl('data:image/png;base64,iVBORw0KGgo='), true);
+  assert.equal(isSafeDataUrl('data:application/pdf;base64,JVBERi0xLjQ='), true);
+  assert.equal(isSafeDataUrl('data:text/html;base64,PHNjcmlwdD4='), false);
 });

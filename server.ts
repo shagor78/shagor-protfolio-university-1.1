@@ -12,7 +12,7 @@ import {
 } from './server/localDb.ts';
 import type { NavItem, SiteSettings } from './src/data/resumeData.ts';
 
-const ADMIN_EMAIL = 'infopersonal.wrok@gmail.com';
+const ADMIN_EMAILS = ['infopersonal.wrok@gmail.com', 'shagor.cst@gmail.com'];
 const PORT = Number(process.env.PORT) || 3000;
 const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -81,7 +81,7 @@ async function verifyAdminRequest(req: Request): Promise<boolean> {
     return Boolean(
       decoded.email_verified &&
       decoded.email &&
-      decoded.email.toLowerCase() === ADMIN_EMAIL.toLowerCase(),
+      ADMIN_EMAILS.some((allowed) => allowed.toLowerCase() === decoded.email!.toLowerCase()),
     );
   } catch {
     return false;
@@ -230,6 +230,56 @@ async function startServer() {
       res.json(result);
     } catch (err) {
       handleRouteError(res, err, 'Failed to update like.');
+    }
+  });
+
+  app.get('/api/blog/comments', async (req: Request, res: Response) => {
+    try {
+      const isAdmin = await verifyAdminRequest(req);
+      const comments = localDb.listBlogComments(undefined, isAdmin);
+      res.json({ comments });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to fetch blog comments.');
+    }
+  });
+
+  app.get('/api/blog/:id/comments', async (req: Request, res: Response) => {
+    try {
+      const isAdmin = await verifyAdminRequest(req);
+      const comments = localDb.listBlogComments(String(req.params.id || ''), isAdmin);
+      res.json({ comments });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to fetch comments for post.');
+    }
+  });
+
+  app.post('/api/blog/:id/comments', jsonParser, (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as { authorName?: string; text?: string };
+      const comment = localDb.addBlogComment(String(req.params.id || ''), {
+        authorName: body.authorName || '',
+        text: body.text || '',
+      });
+      res.status(201).json({ ok: true, comment });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to post comment.');
+    }
+  });
+
+  app.delete('/api/blog/:id/comments/:commentId', async (req: Request, res: Response) => {
+    try {
+      const authorized = await verifyAdminRequest(req);
+      if (!authorized) {
+        res.status(401).json({ error: 'Administrator sign-in is required.' });
+        return;
+      }
+      const deleted = localDb.deleteBlogComment(
+        String(req.params.id || ''),
+        String(req.params.commentId || ''),
+      );
+      res.json({ ok: true, deleted });
+    } catch (err) {
+      handleRouteError(res, err, 'Failed to delete comment.');
     }
   });
 

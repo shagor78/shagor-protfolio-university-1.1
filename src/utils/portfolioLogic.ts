@@ -19,7 +19,7 @@ export function resolveProjectIdFromLocation(loc: LocationLike): string | null {
     return queryId;
   }
 
-  const trimmedPath = loc.pathname.replace(/\/+$/, '');
+  const trimmedPath = loc.pathname.replace(/\/+/g, '/').replace(/\/+$/, '');
   const pathMatch = trimmedPath.match(/^\/projects\/([^/]+)$/i);
   if (pathMatch?.[1]) {
     try {
@@ -48,7 +48,7 @@ export function buildProjectArchitectureHref(projectId: string): string {
 
 export function resolveViewModeFromLocation(loc: LocationLike): AppViewMode {
   const params = new URLSearchParams(loc.search);
-  const path = loc.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  const path = loc.pathname.toLowerCase().replace(/\/+/g, '/').replace(/\/+$/, '') || '/';
   const hash = loc.hash.toLowerCase();
 
   if (params.get('admin') === '1' || path === '/admin' || hash === '#admin') {
@@ -185,7 +185,7 @@ export function buildAnimatedNameWords(
 export type ThemeMode = 'dark' | 'light';
 
 export function resolveThemeMode(raw: string | null | undefined): ThemeMode {
-  return raw === 'light' ? 'light' : 'dark';
+  return raw === 'dark' ? 'dark' : 'light';
 }
 
 export type HeroOrbitSlot = 'top-left' | 'mid-left' | 'top-right' | 'mid-right';

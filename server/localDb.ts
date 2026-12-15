@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   DEFAULT_PORTFOLIO_CONTENT,
   DEFAULT_SITE_SETTINGS,
+  type BlogComment,
   type BlogPost,
   type ContactMessageItem,
   type EducationItem,
@@ -60,6 +61,7 @@ export interface LocalPortfolioDatabase {
   version: number;
   updatedAt: string;
   content: PortfolioContent;
+  blogComments: BlogComment[];
   contactMessages: ContactMessageItem[];
 }
 
@@ -202,10 +204,23 @@ function normalizeDatabase(raw: Partial<LocalPortfolioDatabase> | null | undefin
         }))
     : [];
 
+  const blogComments: BlogComment[] = Array.isArray(raw?.blogComments)
+    ? raw.blogComments
+        .filter((c): c is BlogComment => Boolean(c && typeof c === 'object' && c.id && c.postId))
+        .map((c) => ({
+          id: String(c.id),
+          postId: String(c.postId),
+          authorName: String(c.authorName || 'Reader').slice(0, 80),
+          text: String(c.text || '').slice(0, 1000),
+          createdAt: typeof c.createdAt === 'string' ? c.createdAt : new Date().toISOString(),
+        }))
+    : [];
+
   return {
     version: 1,
     updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
     content,
+    blogComments,
     contactMessages,
   };
 }
@@ -236,6 +251,7 @@ export function createLocalPortfolioDb(
       version: 1,
       updatedAt: new Date().toISOString(),
       content: cloneDefaultContent(),
+      blogComments: [],
       contactMessages: [],
     };
     writeAtomic(fresh);
@@ -314,6 +330,7 @@ export function createLocalPortfolioDb(
         version: 1,
         updatedAt: new Date().toISOString(),
         content: cloneDefaultContent(),
+        blogComments: current.blogComments,
         contactMessages: current.contactMessages,
       };
       writeAtomic(next);
@@ -438,6 +455,72 @@ export function createLocalPortfolioDb(
       db.updatedAt = new Date().toISOString();
       writeAtomic(db);
       return { ok: true, likes: post.likes };
+    },
+
+    listBlogComments(postId?: string, includeDrafts = false): BlogComment[] {
+      const db = readOrInitialize();
+      const visiblePostIds = new Set(
+        db.content.blogPosts
+          .filter((p) => includeDrafts || p.visibility !== 'draft')
+          .map((p) => p.id),
+      );
+      return db.blogComments
+        .filter((c) => {
+          if (!visiblePostIds.has(c.postId)) return false;
+          if (postId && c.postId !== postId) return false;
+          return true;
+        })
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    },
+
+    addBlogComment(
+      postId: string,
+      input: { authorName: string; text: string },
+    ): BlogComment {
+      if (!isValidDocumentId(postId)) {
+        throw new DbValidationError('Invalid post ID.', 400);
+      }
+      const authorName = String(input.authorName || '').trim().slice(0, 80);
+      const text = String(input.text || '').trim().slice(0, 1000);
+      if (authorName.length < 2) {
+        throw new DbValidationError('Please enter your name (at least 2 characters).', 400);
+      }
+      if (text.length < 2) {
+        throw new DbValidationError('Please write a comment (at least 2 characters).', 400);
+      }
+      const db = readOrInitialize();
+      const post = db.content.blogPosts.find((p) => p.id === postId && p.visibility !== 'draft');
+      if (!post) {
+        throw new DbValidationError('Blog post not found.', 404);
+      }
+      const created: BlogComment = {
+        id: `cmt-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
+        postId,
+        authorName,
+        text,
+        createdAt: new Date().toISOString(),
+      };
+      db.blogComments = [created, ...db.blogComments].slice(0, 1000);
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return created;
+    },
+
+    deleteBlogComment(postId: string, commentId: string): boolean {
+      if (!isValidDocumentId(postId) || !isValidDocumentId(commentId)) {
+        throw new DbValidationError('Invalid comment ID.', 400);
+      }
+      const db = readOrInitialize();
+      const next = db.blogComments.filter(
+        (c) => !(c.id === commentId && c.postId === postId),
+      );
+      if (next.length === db.blogComments.length) {
+        return false;
+      }
+      db.blogComments = next;
+      db.updatedAt = new Date().toISOString();
+      writeAtomic(db);
+      return true;
     },
 
     createContactMessage(input: {

@@ -120,6 +120,7 @@ test('resolveViewModeFromLocation separates portfolio, dedicated blog page, proj
   );
   assert.equal(buildProjectArchitectureHref('multi-cloud-terraform'), '/?project=multi-cloud-terraform');
   assert.equal(resolveViewModeFromLocation({ pathname: '/admin', search: '', hash: '' }), 'admin');
+  assert.equal(resolveViewModeFromLocation({ pathname: '//admin', search: '', hash: '' }), 'admin');
   assert.equal(resolveViewModeFromLocation({ pathname: '/', search: '?admin=1', hash: '' }), 'admin');
 });
 
@@ -148,12 +149,12 @@ test('buildAnimatedNameWords splits full name into staggered gradient words', ()
   assert.equal(buildAnimatedNameWords('   ').length, 0);
 });
 
-test('resolveThemeMode defaults to dark and recognizes light mode', () => {
-  assert.equal(resolveThemeMode(null), 'dark');
-  assert.equal(resolveThemeMode(undefined), 'dark');
-  assert.equal(resolveThemeMode('dark'), 'dark');
-  assert.equal(resolveThemeMode('invalid'), 'dark');
+test('resolveThemeMode defaults to light and recognizes dark mode', () => {
+  assert.equal(resolveThemeMode(null), 'light');
+  assert.equal(resolveThemeMode(undefined), 'light');
   assert.equal(resolveThemeMode('light'), 'light');
+  assert.equal(resolveThemeMode('invalid'), 'light');
+  assert.equal(resolveThemeMode('dark'), 'dark');
 });
 
 test('selectHeroOrbitTiles maps aws, kubernetes, docker, and terraform orbital slots with fallbacks', () => {

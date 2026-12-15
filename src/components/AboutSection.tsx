@@ -1,10 +1,32 @@
-import React from 'react';
-import { Award, Eye, GraduationCap, Target } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Award, Download, ExternalLink, Eye, GraduationCap, Target, X } from 'lucide-react';
+import { TrainingCourseItem } from '../data/resumeData';
 import { usePortfolio } from '../context/PortfolioContext';
+import { PdfCanvasViewer } from './PdfCanvasViewer';
+
+function isPdfAsset(url: string, fileName?: string): boolean {
+  const cleanUrl = url.trim().toLowerCase().split('?')[0];
+  const cleanFile = (fileName || '').trim().toLowerCase();
+  return (
+    cleanUrl.startsWith('data:application/pdf') ||
+    cleanUrl.endsWith('.pdf') ||
+    cleanFile.endsWith('.pdf')
+  );
+}
 
 export function AboutSection() {
   const { publicContent } = usePortfolio();
   const { settings, educationItems, trainingCourses } = publicContent;
+  const [activeCertificate, setActiveCertificate] = useState<TrainingCourseItem | null>(null);
+
+  useEffect(() => {
+    if (!activeCertificate) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveCertificate(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeCertificate]);
 
   const showEducation = settings.showEducationSection !== false && educationItems.length > 0;
   const showTraining = settings.showTrainingSection !== false && trainingCourses.length > 0;
@@ -116,16 +138,15 @@ export function AboutSection() {
                           </div>
 
                           {course.certificateImage ? (
-                            <a
-                              href={course.certificateImage}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label={`View ${course.title} certificate in a new tab`}
-                              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition-colors hover:border-sky-300/60 hover:bg-sky-500/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                            <button
+                              type="button"
+                              onClick={() => setActiveCertificate(course)}
+                              aria-label={`View ${course.title} certificate`}
+                              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition-colors hover:border-sky-300/60 hover:bg-sky-500/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
                             >
                               <Eye className="h-3 w-3 text-sky-300" aria-hidden="true" />
                               <span>View Certificate</span>
-                            </a>
+                            </button>
                           ) : (
                             <span className="inline-flex shrink-0 items-center rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-slate-400">
                               No File
@@ -141,6 +162,76 @@ export function AboutSection() {
           )}
         </div>
       </div>
+
+      {/* Inline Certificate Preview Modal */}
+      {activeCertificate && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cert-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setActiveCertificate(null)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0b1947] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4">
+              <div className="min-w-0">
+                <h3 id="cert-modal-title" className="truncate text-base font-bold text-white sm:text-lg">
+                  {activeCertificate.title}
+                </h3>
+                <p className="text-xs text-sky-300">{activeCertificate.provider}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {!activeCertificate.certificateImage.trim().toLowerCase().startsWith('data:') && (
+                  <a
+                    href={activeCertificate.certificateImage}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/15 hover:text-white"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Open Tab</span>
+                  </a>
+                )}
+                <a
+                  href={activeCertificate.certificateImage}
+                  download={activeCertificate.certificateFileName || `${activeCertificate.title}.pdf`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-400"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Download</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setActiveCertificate(null)}
+                  aria-label="Close certificate preview"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-200 hover:bg-white/15 hover:text-white cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto bg-[#050d28] p-4">
+              {isPdfAsset(activeCertificate.certificateImage, activeCertificate.certificateFileName) ? (
+                <PdfCanvasViewer
+                  url={activeCertificate.certificateImage}
+                  fileName={activeCertificate.certificateFileName}
+                />
+              ) : (
+                <img
+                  src={activeCertificate.certificateImage}
+                  alt={activeCertificate.title}
+                  referrerPolicy="no-referrer"
+                  className="mx-auto max-h-[70vh] w-auto rounded-lg border border-white/10 bg-white object-contain shadow-lg"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

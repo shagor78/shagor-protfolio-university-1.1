@@ -129,6 +129,14 @@ export interface BlogPost {
   visibility?: VisibilityStatus;
 }
 
+export interface BlogComment {
+  id: string;
+  postId: string;
+  authorName: string;
+  text: string;
+  createdAt: string;
+}
+
 export interface SiteSettings {
   brandName: string;
   fullName: string;

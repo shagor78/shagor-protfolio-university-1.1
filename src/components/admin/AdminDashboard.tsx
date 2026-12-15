@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -13,16 +13,26 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
+  Moon,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Sun,
   ThumbsUp,
   UserCheck,
 } from 'lucide-react';
+import { BlogComment } from '../../data/resumeData';
 import { usePortfolio } from '../../context/PortfolioContext';
-import { fetchContactMessages } from '../../services/portfolioService';
+import {
+  fetchBlogComments,
+  fetchContactMessages,
+  formatCmsError,
+} from '../../services/portfolioService';
 import { computeBlogAnalytics } from '../../utils/cmsValidation';
+import { ThemeMode } from '../../utils/portfolioLogic';
 import { ShagorLogoMark } from '../TechIcons';
+import { AdminAnalyticsCharts } from './AdminAnalyticsCharts';
 import {
   BlogPostsEditor,
   EducationEditor,
@@ -56,9 +66,18 @@ type AdminTabId =
 
 interface AdminDashboardProps {
   onBackToSite: () => void;
+  theme: ThemeMode;
+  onThemeChange: (theme: ThemeMode) => void;
 }
 
-export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
+const ADMIN_LOGIN_BANNER_IMAGE =
+  '/assets/aistudio/WhatsApp_Image_2026-12-15_at_12.22.45_AM_3394275c.jpeg';
+
+export function AdminDashboard({
+  onBackToSite,
+  theme,
+  onThemeChange,
+}: AdminDashboardProps) {
   const {
     content,
     publicContent,
@@ -75,8 +94,10 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
   const [signingIn, setSigningIn] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [seedError, setSeedError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [unreadInboxCount, setUnreadInboxCount] = useState<number>(0);
+  const [blogComments, setBlogComments] = useState<BlogComment[]>([]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -86,6 +107,26 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
       })
       .catch(() => {});
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const ids = content.blogPosts.map((p) => p.id);
+    if (ids.length === 0) {
+      setBlogComments([]);
+      return;
+    }
+    fetchBlogComments(ids)
+      .then((list) => setBlogComments(list))
+      .catch(() => {});
+  }, [isAdmin, content.blogPosts]);
+
+  const commentCountByPost = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const c of blogComments) {
+      map[c.postId] = (map[c.postId] || 0) + 1;
+    }
+    return map;
+  }, [blogComments]);
 
   const handleSignIn = async () => {
     setSigningIn(true);
@@ -98,76 +139,192 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
 
   const handleSeedOrReset = async () => {
     setSeeding(true);
+    setSeedError(null);
     setConfirmReset(false);
     try {
       await initializeSeedData();
+    } catch (err) {
+      setSeedError(formatCmsError(err, 'Failed to restore default content.'));
     } finally {
       setSeeding(false);
     }
   };
 
+  const isLight = theme === 'light';
+
   if (!authReady) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#060f2e] p-6">
-        <div className="text-sm font-medium text-slate-300">Checking administrator session...</div>
+      <div
+        data-theme={theme}
+        className={`flex min-h-screen items-center justify-center p-6 ${
+          isLight ? 'bg-[#8f9ef9] text-white' : 'bg-[#060f2e] text-slate-300'
+        }`}
+      >
+        <div className="text-sm font-medium">Checking administrator session...</div>
       </div>
     );
   }
 
   if (!user || !isAdmin) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#060f2e] px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1947]/95 p-7 shadow-2xl">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <ShagorLogoMark className="h-8 w-8" />
-              <div>
-                <h1 className="text-lg font-bold text-white">Portfolio Admin Panel</h1>
-                <p className="text-xs text-slate-400">CMS &amp; Database Dashboard</p>
-              </div>
-            </div>
-            <ShieldCheck className="h-6 w-6 text-sky-400" aria-hidden="true" />
+      <div
+        data-theme={theme}
+        className={`flex min-h-screen items-center justify-center px-4 py-10 ${
+          isLight
+            ? 'bg-gradient-to-br from-[#818cf8] via-[#8ea0ff] to-[#6d7cf5]'
+            : 'bg-[#060f2e]'
+        }`}
+      >
+        <div
+          data-testid="admin-login-split-card"
+          className={`grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-2xl shadow-2xl md:grid-cols-12 ${
+            isLight
+              ? 'bg-white text-slate-900'
+              : 'border border-white/15 bg-[#0b1947] text-white'
+          }`}
+        >
+          {/* Left Visual Banner Panel */}
+          <div className="relative min-h-[260px] bg-[#04141d] md:col-span-7 md:min-h-[480px]">
+            <img
+              src={ADMIN_LOGIN_BANNER_IMAGE}
+              alt="Hello, I'm Shagor — DevOps Engineer | System Engineer"
+              className="h-full w-full object-cover object-center"
+            />
           </div>
 
-          <p className="mt-5 text-sm leading-relaxed text-slate-300">
-            Sign in with your verified Google administrator account to manage navigation links, upload your resume or certificates, publish social blog posts, and review visitor inquiries.
-          </p>
+          {/* Right Login Form Panel */}
+          <div
+            className={`flex flex-col justify-between p-7 sm:p-10 md:col-span-5 ${
+              isLight ? 'bg-white text-slate-900' : 'bg-[#0b1947] text-white'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShagorLogoMark className="h-6 w-6" />
+                <span
+                  className={`text-xs font-bold uppercase tracking-wider ${
+                    isLight ? 'text-slate-500' : 'text-sky-300'
+                  }`}
+                >
+                  Portfolio CMS
+                </span>
+              </div>
 
-          {authError && (
-            <div
-              role="alert"
-              className="mt-4 rounded-xl border border-rose-400/30 bg-rose-950/40 px-4 py-3 text-xs text-rose-200"
-            >
-              {authError}
-            </div>
-          )}
-
-          <div className="mt-6 space-y-3">
-            <button
-              type="button"
-              onClick={() => void handleSignIn()}
-              disabled={signingIn}
-              className="cta-primary-glow flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold text-white transition-transform hover:-translate-y-0.5 disabled:opacity-60 cursor-pointer"
-            >
-              <UserCheck className="h-4 w-4" aria-hidden="true" />
-              <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
-            </button>
-
-            {user && !isAdmin && (
-              <button
-                type="button"
-                onClick={() => void signOutAdmin()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/15 cursor-pointer"
+              <div
+                role="group"
+                aria-label="Color theme"
+                className={`inline-flex items-center gap-0.5 rounded-full border p-1 ${
+                  isLight
+                    ? 'border-slate-200 bg-slate-50'
+                    : 'border-white/15 bg-[#071133]'
+                }`}
               >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sign out ({user.email})</span>
-              </button>
-            )}
+                <button
+                  type="button"
+                  onClick={() => onThemeChange('light')}
+                  aria-label="Switch to light mode"
+                  aria-pressed={isLight}
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full cursor-pointer ${
+                    isLight ? 'bg-white text-[#3b5bfd] shadow-xs' : 'text-slate-400'
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onThemeChange('dark')}
+                  aria-label="Switch to dark mode"
+                  aria-pressed={!isLight}
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full cursor-pointer ${
+                    !isLight ? 'bg-[#0b1947] text-sky-300 shadow-xs' : 'text-slate-400'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="my-8 space-y-5">
+              <div>
+                <h1
+                  className={`text-2xl font-extrabold tracking-tight sm:text-3xl ${
+                    isLight ? 'text-slate-900' : 'text-white'
+                  }`}
+                >
+                  Login
+                </h1>
+                <p
+                  className={`mt-1.5 text-xs leading-relaxed sm:text-sm ${
+                    isLight ? 'text-slate-500' : 'text-slate-300'
+                  }`}
+                >
+                  Sign in with your verified Google administrator account to manage portfolio sections, upload certificates, publish blog posts, and check analytics.
+                </p>
+              </div>
+
+              <div
+                className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
+                  isLight
+                    ? 'border-slate-200 bg-slate-50 text-slate-600'
+                    : 'border-white/15 bg-[#071133] text-slate-300'
+                }`}
+              >
+                <ShieldCheck
+                  className={`h-4 w-4 shrink-0 ${isLight ? 'text-[#3b5bfd]' : 'text-sky-400'}`}
+                  aria-hidden="true"
+                />
+                <span>Protected by Firebase Google Administrator Auth</span>
+              </div>
+
+              {authError && (
+                <div
+                  role="alert"
+                  className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                    isLight
+                      ? 'border-rose-200 bg-rose-50 text-rose-700'
+                      : 'border-rose-400/30 bg-rose-950/40 text-rose-200'
+                  }`}
+                >
+                  {authError}
+                </div>
+              )}
+
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleSignIn()}
+                  disabled={signingIn}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#3b5bfd] px-5 py-3 text-sm font-bold uppercase tracking-wide text-white shadow-md transition-all hover:bg-[#2d4ce8] disabled:opacity-60 cursor-pointer"
+                >
+                  <UserCheck className="h-4 w-4" aria-hidden="true" />
+                  <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                </button>
+
+                {user && !isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => void signOutAdmin()}
+                    className={`flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-xs font-semibold cursor-pointer ${
+                      isLight
+                        ? 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/15'
+                    }`}
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Sign out ({user.email})</span>
+                  </button>
+                )}
+              </div>
+            </div>
 
             <button
               type="button"
               onClick={onBackToSite}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-transparent px-4 py-2.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+              className={`inline-flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                isLight
+                  ? 'border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  : 'border-white/15 text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Back to Portfolio</span>
@@ -221,7 +378,12 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
   const totalSkillsCount = content.skillCategories.reduce((sum, c) => sum + c.skills.length, 0);
 
   return (
-    <div className="flex min-h-screen bg-[#060f2e] text-slate-100">
+    <div
+      data-theme={theme}
+      className={`portfolio-theme-root flex min-h-screen ${
+        isLight ? 'bg-[#fdf6f0] text-[#1f1d24]' : 'bg-[#060f2e] text-slate-100'
+      }`}
+    >
       {/* Full-Height SaaS Sidebar (Desktop) */}
       <aside className="hidden lg:flex lg:w-[272px] lg:shrink-0 lg:flex-col lg:justify-between border-r border-white/10 bg-[#050c26] lg:sticky lg:top-0 lg:h-screen">
         <div className="flex flex-col overflow-y-auto px-3.5 py-5">
@@ -286,7 +448,7 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
           </nav>
         </div>
 
-        {/* Bottom Profile Footer (eliminates sidebar void) */}
+        {/* Bottom Profile Footer */}
         <div className="border-t border-white/10 p-4 space-y-3 bg-[#040a21]">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-500/20 border border-sky-400/30 text-xs font-bold text-sky-300">
@@ -335,6 +497,40 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
             </div>
 
             <div className="flex items-center gap-2.5">
+              {/* Theme Switcher */}
+              <div
+                role="group"
+                aria-label="Color theme"
+                className={`inline-flex shrink-0 items-center gap-0.5 rounded-full border p-1 ${
+                  isLight
+                    ? 'border-[#e6d1d4] bg-white shadow-xs'
+                    : 'border-white/15 bg-[#071133]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onThemeChange('light')}
+                  aria-label="Switch to light mode"
+                  aria-pressed={isLight}
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                    isLight ? 'text-[#c84266]' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onThemeChange('dark')}
+                  aria-label="Switch to dark mode"
+                  aria-pressed={!isLight}
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                    !isLight ? 'text-[#e86b8a]' : 'text-[#7c717a] hover:text-[#1f1d24]'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={onBackToSite}
@@ -384,8 +580,8 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
         <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-7 sm:px-6 lg:px-8">
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              {/* 4-Column Metric Strip */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {/* 5-Column Metric Strip */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 <button
                   type="button"
                   onClick={() => setActiveTab('blog')}
@@ -442,6 +638,23 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
 
                 <button
                   type="button"
+                  onClick={() => setActiveTab('blog')}
+                  className="rounded-xl border border-white/10 bg-[#0b1947]/80 p-5 text-left transition-colors hover:border-sky-400/45 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+                    <span>Post Comments</span>
+                    <MessageSquare className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                  </div>
+                  <div className="mt-2.5 text-2xl font-extrabold text-white tabular-nums">
+                    {blogComments.length.toLocaleString()}
+                  </div>
+                  <div className="mt-1 text-xs text-slate-400">
+                    Visitor discussions
+                  </div>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setActiveTab('inbox')}
                   className="rounded-xl border border-white/10 bg-[#0b1947]/80 p-5 text-left transition-colors hover:border-sky-400/45 cursor-pointer"
                 >
@@ -458,11 +671,18 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
                 </button>
               </div>
 
+              {/* 2x2 Visual Analytics Dashboard Grid */}
+              <AdminAnalyticsCharts
+                content={content}
+                comments={blogComments}
+                theme={theme}
+              />
+
               {/* Blog Post Performance Data Table */}
               <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0b1947]/80">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
                   <div>
-                    <h2 className="text-sm font-bold text-white">Blog Post Views &amp; Likes Analytics</h2>
+                    <h2 className="text-sm font-bold text-white">Blog Post Views, Likes &amp; Comments Analytics</h2>
                     <p className="text-xs text-slate-400">
                       Live engagement metrics for every post on your Blog Post page.
                     </p>
@@ -489,7 +709,8 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
                           <th className="px-4 py-3">Media</th>
                           <th className="px-4 py-3">Status</th>
                           <th className="px-4 py-3 text-right">Views</th>
-                          <th className="px-5 py-3 text-right">Likes</th>
+                          <th className="px-4 py-3 text-right">Likes</th>
+                          <th className="px-5 py-3 text-right">Comments</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/10">
@@ -522,8 +743,11 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
                             <td className="px-4 py-3 text-right font-semibold text-sky-300 tabular-nums">
                               {(post.views || 0).toLocaleString()}
                             </td>
-                            <td className="px-5 py-3 text-right font-semibold text-emerald-300 tabular-nums">
+                            <td className="px-4 py-3 text-right font-semibold text-emerald-300 tabular-nums">
                               {(post.likes || 0).toLocaleString()}
+                            </td>
+                            <td className="px-5 py-3 text-right font-semibold text-sky-300 tabular-nums">
+                              {(commentCountByPost[post.id] || 0).toLocaleString()}
                             </td>
                           </tr>
                         ))}
@@ -567,11 +791,20 @@ export function AdminDashboard({ onBackToSite }: AdminDashboardProps) {
                   ))}
                 </div>
 
+                {seedError && (
+                  <div
+                    role="alert"
+                    className="mx-5 mt-3 rounded-lg border border-rose-400/35 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-200"
+                  >
+                    {seedError}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-between gap-4 bg-[#071133]/60 px-5 py-4">
                   <div>
                     <div className="text-xs font-semibold text-slate-200">Restore Default Seed Content</div>
                     <div className="text-[11px] text-slate-400">
-                      Re-populates all default portfolio items and navbar links into your local database.
+                      Re-populates all default portfolio items and navbar links into your database.
                     </div>
                   </div>
                   {confirmReset ? (

@@ -13,6 +13,16 @@ import type {
 } from '../data/resumeData.ts';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'infopersonal.wrok@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAILS = [
+  'infopersonal.wrok@gmail.com',
+  'shagor.cst@gmail.com',
+] as const;
+
+export function isAuthorizedAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return BOOTSTRAPPED_ADMIN_EMAILS.some((allowed) => allowed.toLowerCase() === normalized);
+}
 
 export function isValidDocumentId(id: string): boolean {
   return typeof id === 'string' && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_\-]+$/.test(id);
@@ -31,10 +41,23 @@ export function slugifyId(raw: string, fallbackPrefix = 'item'): string {
   return `${fallbackPrefix}-${Date.now()}`;
 }
 
+export const MAX_DATA_URL_LENGTH = 750_000;
+
+export function isSafeDataUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (trimmed.length > MAX_DATA_URL_LENGTH) return false;
+  return /^data:(image\/(png|jpeg|jpg|webp|gif|svg\+xml)|application\/pdf);base64,[A-Za-z0-9+/=]+$/i.test(
+    trimmed,
+  );
+}
+
 export function isSafeUrl(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed) return true;
   if (trimmed.startsWith('/')) return true;
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    return isSafeDataUrl(trimmed);
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:';
@@ -107,9 +130,15 @@ export function sanitizeSiteSettings(input: SiteSettings): {
     linkedinHandle: clampString(input.linkedinHandle, 160),
     github: clampString(input.github, 300),
     githubHandle: clampString(input.githubHandle, 160),
-    resumePdfUrl: clampString(input.resumePdfUrl, 500),
+    resumePdfUrl: clampString(
+      input.resumePdfUrl,
+      input.resumePdfUrl.trim().toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500,
+    ),
     resumeFileName: clampString(input.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf', 200),
-    heroPortraitUrl: clampString(input.heroPortraitUrl, 500),
+    heroPortraitUrl: clampString(
+      input.heroPortraitUrl,
+      input.heroPortraitUrl.trim().toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500,
+    ),
     heroGreeting: clampString(input.heroGreeting || "Hi, I'm", 80),
     heroBio: clampString(input.heroBio || 'DevOps & Cloud Engineer', 1000),
     heroPrimaryCta: clampString(input.heroPrimaryCta || 'View My Projects', 60),
@@ -200,12 +229,14 @@ export function sanitizeEducationItem(item: EducationItem, fallbackOrder = 0) {
 }
 
 export function sanitizeTrainingCourse(item: TrainingCourseItem, fallbackOrder = 0) {
-  const safeImg = isSafeUrl(item.certificateImage) ? clampString(item.certificateImage, 500) : '/certificates/devops-cloud-bongodev.svg';
+  const rawImg = (item.certificateImage || '').trim();
+  const maxUrlLen = rawImg.toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500;
+  const safeImg = isSafeUrl(rawImg) ? clampString(rawImg, maxUrlLen) : '/certificates/devops-cloud-bongodev.svg';
   const fallbackName = !safeImg
     ? ''
-    : safeImg.toLowerCase().split('?')[0].endsWith('.pdf')
+    : safeImg.toLowerCase().startsWith('data:application/pdf') || safeImg.toLowerCase().split('?')[0].endsWith('.pdf')
       ? 'certificate.pdf'
-      : 'certificate.svg';
+      : 'certificate.png';
   return {
     title: clampString(item.title || 'Course', 160),
     provider: clampString(item.provider || 'Provider', 160),
@@ -258,7 +289,9 @@ export function sanitizeSkillCategory(item: SkillCategory, fallbackOrder = 0) {
 }
 
 export function sanitizeBlogPost(item: BlogPost, fallbackOrder = 0) {
-  const safeMediaUrl = isSafeUrl(item.mediaUrl || '') ? clampString(item.mediaUrl || '', 500) : '';
+  const rawMedia = (item.mediaUrl || '').trim();
+  const maxMediaLen = rawMedia.toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500;
+  const safeMediaUrl = isSafeUrl(rawMedia) ? clampString(rawMedia, maxMediaLen) : '';
   const mediaType =
     !safeMediaUrl || item.mediaType === 'none'
       ? ('none' as const)

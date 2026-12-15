@@ -30,6 +30,7 @@ service cloud.firestore {
     function isAdmin() {
       return isEmailVerified() && (
         request.auth.token.email == 'infopersonal.wrok@gmail.com' ||
+        request.auth.token.email == 'shagor.cst@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -92,9 +93,9 @@ service cloud.firestore {
       isStr(data.linkedinHandle, 0, 160) &&
       isStr(data.github, 0, 300) &&
       isStr(data.githubHandle, 0, 160) &&
-      isStr(data.resumePdfUrl, 1, 500) &&
+      isStr(data.resumePdfUrl, 1, 750000) &&
       isStr(data.resumeFileName, 1, 200) &&
-      isStr(data.heroPortraitUrl, 1, 500) &&
+      isStr(data.heroPortraitUrl, 1, 750000) &&
       isStr(data.heroGreeting, 1, 80) &&
       isStr(data.heroBio, 1, 1000) &&
       isStr(data.heroPrimaryCta, 1, 60) &&
@@ -190,8 +191,8 @@ service cloud.firestore {
         data.keys().hasOnly(['title', 'provider', 'certificateImage', 'certificateFileName', 'order', 'visibility', 'updatedAt']) &&
         isStr(data.title, 1, 160) &&
         isStr(data.provider, 1, 160) &&
-        isStr(data.certificateImage, 1, 500) &&
-        isStr(data.certificateFileName, 1, 200) &&
+        isStr(data.certificateImage, 0, 750000) &&
+        isStr(data.certificateFileName, 0, 200) &&
         data.order is number &&
         isValidVisibility(data.visibility) &&
         data.updatedAt == request.time;
@@ -255,7 +256,7 @@ service cloud.firestore {
       isStr(data.date, 1, 60) &&
       isStr(data.readTime, 1, 40) &&
       isStr(data.excerpt, 1, 1500) &&
-      isStr(data.mediaUrl, 0, 500) &&
+      isStr(data.mediaUrl, 0, 750000) &&
       (data.mediaType in ['none', 'image', 'video']) &&
       data.views is int && data.views >= 0 &&
       data.likes is int && data.likes >= 0 &&
@@ -273,6 +274,15 @@ service cloud.firestore {
         incoming().views <= existing().views + 1 &&
         incoming().likes >= existing().likes - 1 &&
         incoming().likes <= existing().likes + 1;
+    }
+
+    function isValidBlogCommentCreate(data, postId) {
+      return data.keys().hasAll(['postId', 'authorName', 'text', 'createdAt']) &&
+        data.keys().hasOnly(['postId', 'authorName', 'text', 'createdAt']) &&
+        data.postId == postId &&
+        isStr(data.authorName, 2, 80) &&
+        isStr(data.text, 2, 1000) &&
+        data.createdAt == request.time;
     }
 
     function isValidContactMessageCreate(data) {
@@ -408,6 +418,25 @@ service cloud.firestore {
         )
       );
       allow delete: if isValidId(postId) && isAdmin();
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && (
+          (exists(/databases/$(database)/documents/blogPosts/$(postId)) &&
+           get(/databases/$(database)/documents/blogPosts/$(postId)).data.visibility == 'public') ||
+          isAdmin()
+        );
+        allow list: if isValidId(postId) && (
+          (exists(/databases/$(database)/documents/blogPosts/$(postId)) &&
+           get(/databases/$(database)/documents/blogPosts/$(postId)).data.visibility == 'public') ||
+          isAdmin()
+        );
+        allow create: if isValidId(postId) && isValidId(commentId) &&
+          exists(/databases/$(database)/documents/blogPosts/$(postId)) &&
+          get(/databases/$(database)/documents/blogPosts/$(postId)).data.visibility == 'public' &&
+          isValidBlogCommentCreate(incoming(), postId);
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(commentId) && isAdmin();
+      }
     }
 
     match /contactMessages/{messageId} {

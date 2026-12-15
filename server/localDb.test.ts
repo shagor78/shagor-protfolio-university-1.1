@@ -129,6 +129,16 @@ test('blog views, blog likes clamping, and contact inbox lifecycle persist in lo
 
     db.deleteContactMessage(created.id);
     assert.equal(db.listContactMessages().length, 0);
+
+    const comment = db.addBlogComment(postId, {
+      authorName: 'Arif Hossain',
+      text: 'Great breakdown of Terraform remote state locking!',
+    });
+    assert.equal(comment.postId, postId);
+    assert.equal(db.listBlogComments(postId).length, 1);
+
+    assert.equal(db.deleteBlogComment(postId, comment.id), true);
+    assert.equal(db.listBlogComments(postId).length, 0);
   } finally {
     cleanup();
   }

@@ -16,9 +16,9 @@
         "linkedinHandle": { "type": "string", "minLength": 0, "maxLength": 160 },
         "github": { "type": "string", "minLength": 0, "maxLength": 300 },
         "githubHandle": { "type": "string", "minLength": 0, "maxLength": 160 },
-        "resumePdfUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "resumePdfUrl": { "type": "string", "minLength": 1, "maxLength": 750000 },
         "resumeFileName": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "heroPortraitUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "heroPortraitUrl": { "type": "string", "minLength": 1, "maxLength": 750000 },
         "heroGreeting": { "type": "string", "minLength": 1, "maxLength": 80 },
         "heroBio": { "type": "string", "minLength": 1, "maxLength": 1000 },
         "heroPrimaryCta": { "type": "string", "minLength": 1, "maxLength": 60 },
@@ -170,8 +170,8 @@
       "properties": {
         "title": { "type": "string", "minLength": 1, "maxLength": 160 },
         "provider": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "certificateImage": { "type": "string", "minLength": 1, "maxLength": 500 },
-        "certificateFileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "certificateImage": { "type": "string", "minLength": 0, "maxLength": 750000 },
+        "certificateFileName": { "type": "string", "minLength": 0, "maxLength": 200 },
         "order": { "type": "number" },
         "visibility": { "type": "string", "enum": ["public", "draft"] },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -255,7 +255,7 @@
         "date": { "type": "string", "minLength": 1, "maxLength": 60 },
         "readTime": { "type": "string", "minLength": 1, "maxLength": 40 },
         "excerpt": { "type": "string", "minLength": 1, "maxLength": 1500 },
-        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "mediaUrl": { "type": "string", "minLength": 0, "maxLength": 750000 },
         "mediaType": { "type": "string", "enum": ["none", "image", "video"] },
         "views": { "type": "number" },
         "likes": { "type": "number" },
@@ -291,6 +291,18 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "BlogComment": {
+      "title": "BlogComment",
+      "description": "Public reader comment on a published blog post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorName", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -329,6 +341,10 @@
     "/blogPosts/{postId}": {
       "schema": { "$ref": "#/entities/BlogPost" },
       "description": "Independent social-style engineering blog posts."
+    },
+    "/blogPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/BlogComment" },
+      "description": "Public comments on published blog posts."
     },
     "/navItems/{navId}": {
       "schema": { "$ref": "#/entities/NavItem" },
