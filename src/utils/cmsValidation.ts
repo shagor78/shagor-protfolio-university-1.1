@@ -444,6 +444,96 @@ export function restoreMissingDefaultsPreservingCustom<T extends { id: string; o
   return mergeCollectionItems(existing, defaults, [], isBlog);
 }
 
+export type CmsCollectionKey =
+  | 'navItems'
+  | 'heroStats'
+  | 'heroStackTiles'
+  | 'educationItems'
+  | 'trainingCourses'
+  | 'experiences'
+  | 'projects'
+  | 'skillCategories'
+  | 'blogPosts';
+
+export const ALL_CMS_COLLECTION_KEYS: CmsCollectionKey[] = [
+  'navItems',
+  'heroStats',
+  'heroStackTiles',
+  'educationItems',
+  'trainingCourses',
+  'experiences',
+  'projects',
+  'skillCategories',
+  'blogPosts',
+];
+
+export interface PersistentVaultData {
+  settings?: SiteSettings;
+  collections: Partial<Record<CmsCollectionKey, Array<{ id: string; order?: number }>>>;
+  deletedDocIds: Partial<Record<CmsCollectionKey, string[]>>;
+}
+
+export function combineDeletedDocIdsMap(
+  a: Record<string, string[]> = {},
+  b: Record<string, string[]> = {},
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const col of ALL_CMS_COLLECTION_KEYS) {
+    const set = new Set<string>([...(a[col] || []), ...(b[col] || [])]);
+    if (set.size > 0) {
+      out[col] = Array.from(set);
+    }
+  }
+  return out;
+}
+
+export function mergePortfolioContentWithVault<TContent extends MergeablePortfolioContent>(
+  baseContent: TContent,
+  vault: PersistentVaultData | null | undefined,
+  serverDeletedIds: Record<string, string[]> = {},
+): { merged: TContent; hasVaultOverrides: boolean } {
+  if (!vault) {
+    return { merged: baseContent, hasVaultOverrides: false };
+  }
+
+  const hasVaultItems =
+    Boolean(vault.settings) ||
+    ALL_CMS_COLLECTION_KEYS.some((col) => (vault.collections[col]?.length || 0) > 0) ||
+    ALL_CMS_COLLECTION_KEYS.some((col) => (vault.deletedDocIds[col]?.length || 0) > 0);
+
+  if (!hasVaultItems) {
+    return { merged: baseContent, hasVaultOverrides: false };
+  }
+
+  const combinedDeleted = combineDeletedDocIdsMap(
+    serverDeletedIds,
+    vault.deletedDocIds as Record<string, string[]>,
+  );
+
+  const vaultAsContent: TContent = {
+    ...baseContent,
+    settings: vault.settings ? { ...baseContent.settings, ...vault.settings } : baseContent.settings,
+    navItems: ((vault.collections.navItems as NavItem[] | undefined) || []),
+    heroStats: ((vault.collections.heroStats as HeroStat[] | undefined) || []),
+    heroStackTiles: ((vault.collections.heroStackTiles as HeroStackTile[] | undefined) || []),
+    educationItems: ((vault.collections.educationItems as EducationItem[] | undefined) || []),
+    trainingCourses: ((vault.collections.trainingCourses as TrainingCourseItem[] | undefined) || []),
+    experiences: ((vault.collections.experiences as ExperienceItem[] | undefined) || []),
+    projects: ((vault.collections.projects as ProjectItem[] | undefined) || []),
+    skillCategories: ((vault.collections.skillCategories as SkillCategory[] | undefined) || []),
+    blogPosts: ((vault.collections.blogPosts as BlogPost[] | undefined) || []),
+  };
+
+  const merged = mergePortfolioContentNonDestructive(vaultAsContent, baseContent, combinedDeleted);
+
+  const vaultAddedMissing = ALL_CMS_COLLECTION_KEYS.some((col) => {
+    const baseIds = new Set((baseContent[col] as Array<{ id: string }>).map((x) => x.id));
+    return (vault.collections[col] || []).some((x) => !baseIds.has(x.id));
+  });
+
+  return { merged, hasVaultOverrides: vaultAddedMissing };
+}
+
 export interface BlogAnalyticsSummary {
   totalPosts: number;
   publishedPosts: number;

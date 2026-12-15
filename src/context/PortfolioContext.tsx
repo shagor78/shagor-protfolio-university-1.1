@@ -21,6 +21,7 @@ import {
   seedDefaultPortfolioToFirestore,
   setupInitialAdminCredentials,
   signInAdminWithPassword,
+  syncLocalAndCloudPortfolio,
   updateAdminCredentials,
 } from '../services/portfolioService';
 
@@ -137,13 +138,18 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   const signInAdmin = useCallback(async () => {
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleAuthProvider);
+      const cred = await signInWithPopup(auth, googleAuthProvider);
+      const adminStatus = await checkUserIsAdmin(cred.user);
+      if (adminStatus && authStatus.backend === 'express') {
+        await syncLocalAndCloudPortfolio().catch(() => {});
+        await loadContent(true);
+      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Google Sign-In failed.';
       setAuthError(msg);
       throw error;
     }
-  }, []);
+  }, [authStatus.backend, loadContent]);
 
   const signInWithCredentials = useCallback(
     async (username: string, password: string) => {

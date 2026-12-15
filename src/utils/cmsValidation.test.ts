@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BLOG_POSTS, DEFAULT_SITE_SETTINGS, PROJECTS, SKILL_CATEGORIES } from '../data/resumeData';
 import {
+  combineDeletedDocIdsMap,
   computeBlogAnalytics,
   filterPublicItems,
   isAuthorizedAdminEmail,
@@ -11,7 +12,9 @@ import {
   isValidDocumentId,
   mergeCollectionItems,
   mergePortfolioContentNonDestructive,
+  mergePortfolioContentWithVault,
   normalizeStringList,
+  type PersistentVaultData,
   resolveUploadMimeType,
   restoreMissingDefaultsPreservingCustom,
   sanitizeBlogPost,
@@ -221,3 +224,53 @@ test('non-destructive merge and default restore preserve custom posts and respec
   assert.equal(mergedContent.blogPosts.length, 2);
   assert.equal(mergedContent.projects.length, 1);
 });
+
+test('mergePortfolioContentWithVault preserves custom posts/images and honors deleted IDs after server seed reset', () => {
+  const customPost = {
+    ...BLOG_POSTS[0],
+    id: 'post-1799999999999',
+    title: 'Saved Across Prompt Reset',
+    mediaUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    mediaType: 'image' as const,
+    order: 0,
+  };
+  const updatedStarter = {
+    ...BLOG_POSTS[0],
+    title: 'Edited Starter Post',
+  };
+
+  const resetServerContent = {
+    settings: DEFAULT_SITE_SETTINGS,
+    navItems: [],
+    heroStats: [],
+    heroStackTiles: [],
+    educationItems: [],
+    trainingCourses: [],
+    experiences: [],
+    projects: [PROJECTS[0]],
+    skillCategories: [],
+    blogPosts: BLOG_POSTS,
+  };
+
+  const vault: PersistentVaultData = {
+    collections: {
+      blogPosts: [customPost, updatedStarter],
+    },
+    deletedDocIds: {
+      blogPosts: [BLOG_POSTS[2].id],
+    },
+  };
+
+  const { merged, hasVaultOverrides } = mergePortfolioContentWithVault(resetServerContent, vault, {});
+  assert.equal(hasVaultOverrides, true);
+  assert.equal(merged.blogPosts.some((p) => p.id === customPost.id && p.mediaUrl === customPost.mediaUrl), true);
+  assert.equal(merged.blogPosts.find((p) => p.id === BLOG_POSTS[0].id)?.title, 'Edited Starter Post');
+  assert.equal(merged.blogPosts.some((p) => p.id === BLOG_POSTS[2].id), false);
+
+  const combinedDeletes = combineDeletedDocIdsMap(
+    { blogPosts: [BLOG_POSTS[1].id] },
+    { blogPosts: [BLOG_POSTS[2].id, BLOG_POSTS[1].id] },
+  );
+  assert.deepEqual(combinedDeletes.blogPosts?.sort(), [BLOG_POSTS[1].id, BLOG_POSTS[2].id].sort());
+});
+

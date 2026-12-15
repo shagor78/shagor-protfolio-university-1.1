@@ -17,11 +17,11 @@ export function ProjectsSection() {
       className="border-t border-white/10 bg-[#071133] py-9 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
+        <div className="w-full">
           <p className="text-sm font-semibold tracking-wide text-sky-400">
             {settings.projectsEyebrow}
           </p>
-          <h2 className="mt-2 text-[17px] font-bold tracking-tight text-white leading-snug sm:text-3xl lg:text-4xl text-balance">
+          <h2 className="mt-2 text-[17px] font-bold tracking-tight text-white leading-snug sm:text-2xl lg:text-[24px] xl:text-[30px] lg:whitespace-nowrap text-balance">
             {settings.projectsTitle}
           </h2>
         </div>
@@ -69,12 +69,15 @@ export function ProjectsSection() {
                   )}
                 </div>
 
-                <div className="flex flex-1 flex-col p-6">
+                <div className="flex flex-1 flex-col p-5 xl:p-5">
                   <div className="text-xs font-medium text-sky-300">
                     {project.category}
                   </div>
 
-                  <h3 className="mt-2 text-lg font-bold text-white leading-snug">
+                  <h3
+                    title={project.title}
+                    className="mt-1.5 text-lg font-bold text-white leading-snug lg:text-[12px] xl:text-[12.5px] lg:tracking-[-0.015em] lg:whitespace-nowrap lg:truncate"
+                  >
                     {project.title}
                   </h3>
 
@@ -82,19 +85,22 @@ export function ProjectsSection() {
                     {project.summary}
                   </p>
 
-                  <div className="mt-4 text-xs text-slate-400">
+                  <div
+                    title={project.stack.slice(0, 4).join(' · ')}
+                    className="mt-4 truncate whitespace-nowrap text-[11px] tracking-[-0.01em] text-slate-400"
+                  >
                     {project.stack.slice(0, 4).join(' · ')}
                   </div>
 
-                  <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
+                  <div className="mt-5 flex flex-nowrap items-center justify-between gap-3 border-t border-white/10 pt-4">
                     <a
                       href={buildProjectArchitectureHref(project.id)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded"
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-sky-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 rounded"
                     >
                       <span>View Architecture</span>
-                      <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                      <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                     </a>
 
                     {project.repoUrl && (
@@ -102,10 +108,10 @@ export function ProjectsSection() {
                         href={project.repoUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 transition-colors hover:text-slate-200"
+                        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-slate-400 transition-colors hover:text-slate-200"
                       >
                         <span>GitHub</span>
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       </a>
                     )}
                   </div>

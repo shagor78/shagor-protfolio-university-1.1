@@ -85,11 +85,11 @@ export function ContactSection() {
       className="border-t border-white/10 bg-[#09153f] py-9 sm:py-24"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
+        <div className="w-full">
           <p className="text-sm font-semibold tracking-wide text-sky-400">
             {settings.contactEyebrow}
           </p>
-          <h2 className="mt-2 text-[17px] font-bold tracking-tight text-white leading-snug sm:text-3xl lg:text-4xl text-balance">
+          <h2 className="mt-2 text-[17px] font-bold tracking-tight text-white leading-snug sm:text-2xl lg:text-[25px] xl:text-[32px] lg:whitespace-nowrap text-balance">
             {settings.contactTitle}
           </h2>
           <p className="mt-2 text-sm text-slate-300 sm:mt-3 sm:text-base">

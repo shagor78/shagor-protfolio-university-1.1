@@ -1257,6 +1257,47 @@ export function AdminDashboard({
 
           {activeTab === 'blog' && (
             <div className="space-y-6">
+              {authStatus.backend === 'express' && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0b1947]/80 px-5 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-xs font-bold text-white">
+                      <Cloud className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
+                      <span>
+                        {user
+                          ? 'Cloud Sync & Browser Vault Active'
+                          : 'Browser Vault Active — Connect Google Admin for Cross-Device Cloud Sync'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {user
+                        ? 'Every blog post and image is saved in your Browser Vault, Local DB, and Cloud Firestore (Vercel).'
+                        : 'Your posts & images are automatically backed up in this browser across AI Studio updates. Connect Google Admin once to also push them to Vercel Cloud Firestore.'}
+                    </p>
+                  </div>
+                  {!user ? (
+                    <button
+                      type="button"
+                      disabled={signingIn}
+                      onClick={() => void handleGoogleSignIn()}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer"
+                    >
+                      <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Connect Google Admin &amp; Sync</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={() => void handleSyncWithCloud()}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${syncBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                      <span>{syncBusy ? 'Syncing...' : 'Sync Now'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               <SectionHeadingEditor
                 title="Blog Page Headings & Labels"
                 settings={content.settings}
