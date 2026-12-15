@@ -285,9 +285,10 @@ test('isValidAdminLoginIdentifier and formatFirebaseAuthError handle static Fire
     'auth/unauthorized-domain',
     'Error',
     'shagor-portfolio.bond',
-    'gen-lang-client-0708274830',
+    'shagor-portfolio',
   );
   assert.equal(unauthDomain.includes('shagor-portfolio.bond'), true);
+  assert.equal(unauthDomain.includes('shagor-portfolio'), true);
   assert.equal(unauthDomain.includes('Authorized domains'), true);
 
   const opNotAllowed = formatFirebaseAuthError('auth/operation-not-allowed', 'Error');

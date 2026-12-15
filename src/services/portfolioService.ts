@@ -49,11 +49,11 @@ import {
 import {
   auth,
   db,
+  firebaseProjectId,
   handleFirestoreError,
   OperationType,
   testFirestoreConnection,
 } from '../firebase';
-import firebaseConfig from '../../firebase-applet-config.json';
 import {
   ALL_CMS_COLLECTION_KEYS,
   combineDeletedDocIdsMap,
@@ -142,7 +142,10 @@ export function formatCmsError(err: unknown, fallback: string): string {
       const parsed = JSON.parse(raw) as { error?: string; path?: string };
       const inner = parsed.error || fallback;
       if (inner.toLowerCase().includes('permission')) {
-        return `Permission denied on ${parsed.path || 'database'}. Verify you are signed in with an authorized admin account and Firestore security rules are deployed.`;
+        if (parsed.path === 'siteSettings/main') {
+          return `Firestore rules on project "${firebaseProjectId}" are not deployed yet (public read blocked on siteSettings/main). Publish firestore.rules in Firebase Console → Firestore Database → Rules or run: npx firebase-tools deploy --only firestore:rules --project ${firebaseProjectId}`;
+        }
+        return `Permission denied on ${parsed.path || 'database'}. Verify you are signed in with an authorized admin account and firestore.rules is deployed to "${firebaseProjectId}".`;
       }
       return inner;
     } catch {
@@ -783,18 +786,21 @@ export async function fetchPortfolioContent(includeDrafts: boolean): Promise<{
 
         let combined = localData.content;
 
-        // Non-destructively merge any extra cloud Firestore records (e.g. posts published on Vercel)
-        try {
-          const cloudData = await fetchPortfolioContentFromFirestore(includeDrafts);
-          if (cloudData.isSeeded) {
-            combined = mergePortfolioContentNonDestructive(
-              localData.content,
-              cloudData.content,
-              localData.deletedDocIds || {},
-            );
+        // Only merge extra Cloud Firestore records in Express mode when signed in as a verified Firebase admin
+        // so unauthenticated local/preview page loads never fail on undeployed remote Firestore rules.
+        if (await canMirrorToFirestoreAsAdmin()) {
+          try {
+            const cloudData = await fetchPortfolioContentFromFirestore(includeDrafts);
+            if (cloudData.isSeeded) {
+              combined = mergePortfolioContentNonDestructive(
+                localData.content,
+                cloudData.content,
+                localData.deletedDocIds || {},
+              );
+            }
+          } catch {
+            // Cloud unreachable or rules not deployed yet; continue with local Express DB
           }
-        } catch {
-          // Cloud unreachable; continue with local Express DB
         }
 
         // Non-destructively merge browser persistent vault so container resets never lose user posts
@@ -1854,7 +1860,7 @@ export function mapFirebaseAuthError(err: unknown, fallback: string): string {
       : '';
   const rawMessage = err instanceof Error && err.message ? err.message : fallback;
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
-  return formatFirebaseAuthError(code, rawMessage, hostname, firebaseConfig.projectId);
+  return formatFirebaseAuthError(code, rawMessage, hostname, firebaseProjectId);
 }
 
 export async function signInAdminWithPassword(

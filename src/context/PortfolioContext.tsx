@@ -40,6 +40,7 @@ interface PortfolioContextValue {
   authMethod: AdminAuthMethod;
   authStatus: AdminAuthStatus;
   authError: string | null;
+  loadWarning: string | null;
   signInAdmin: () => Promise<void>;
   signInWithCredentials: (username: string, password: string) => Promise<void>;
   setupFirstAdminCredentials: (username: string, password: string) => Promise<void>;
@@ -70,6 +71,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     envConfigured: false,
   });
   const [authError, setAuthError] = useState<string | null>(null);
+  const [loadWarning, setLoadWarning] = useState<string | null>(null);
 
   const isAdmin = Boolean(expressUsername) || firebaseAdmin;
 
@@ -90,6 +92,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       const result = await fetchPortfolioContent(adminFlag);
       setContent(result.content);
       setIsSeeded(result.isSeeded);
+      setLoadWarning(result.loadWarning || null);
       return result;
     } catch (error) {
       console.error('Failed to load portfolio content:', error);
@@ -251,6 +254,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       authMethod,
       authStatus,
       authError,
+      loadWarning,
       signInAdmin,
       signInWithCredentials,
       setupFirstAdminCredentials,
@@ -272,6 +276,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       authMethod,
       authStatus,
       authError,
+      loadWarning,
       signInAdmin,
       signInWithCredentials,
       setupFirstAdminCredentials,

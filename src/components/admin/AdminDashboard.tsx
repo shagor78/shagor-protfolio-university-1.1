@@ -98,6 +98,7 @@ export function AdminDashboard({
     isAdmin,
     authStatus,
     authError,
+    loadWarning,
     signInAdmin,
     signInWithCredentials,
     setupFirstAdminCredentials,
@@ -893,6 +894,11 @@ export function AdminDashboard({
 
         {/* Active Section Workspace */}
         <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-7 sm:px-6 lg:px-8">
+          {loadWarning && (
+            <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100">
+              {loadWarning}
+            </div>
+          )}
           {activeTab === 'overview' && (
             <div className="space-y-6">
               {/* 5-Column Metric Strip */}

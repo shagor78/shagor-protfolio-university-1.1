@@ -30,7 +30,7 @@ A full-stack DevOps & Cloud Engineering portfolio web application with an integr
 ### Database & Authentication (Hybrid Architecture)
 `src/services/portfolioService.ts` automatically detects whether the Express backend is running or the app is deployed as a static SPA (e.g., on Vercel):
 1. **Cloud Database (Static Hosting / Vercel):**
-   - **Firebase Cloud Firestore** (Project: `gen-lang-client-0708274830`, Named Database: `ai-studio-mdshagorislamdev-08346d97-b152-4ad5-a022-08d1cb87f3a4`)
+   - **Firebase Cloud Firestore** (Project: `shagor-portfolio`, Database: `(default)`)
    - **Firebase Authentication** (Google Sign-In popup for Admin Panel)
    - **Firestore Collections:** `siteSettings`, `navItems`, `experiences`, `projects`, `skills`, `trainingCourses`, `blogPosts`, `blogPosts/{postId}/comments`, and `contactMessages`
    - **Security Rules:** Defined in `firestore.rules` (validated with `@firebase/eslint-plugin-security-rules`) and documented in `firebase-blueprint.json` and `security_spec.md`
@@ -193,10 +193,10 @@ NODE_ENV=production npm start
 2. Vercel automatically detects Vite (`npm run build` -> `dist/`) and uses `vercel.json` so routes like `/admin` and `/projects/*` work on direct load and refresh.
 
 ### 2. Deploy Firestore Security Rules
-Whenever `firestore.rules` is updated, deploy the rules to your Firebase project (`gen-lang-client-0708274830`) using Firebase CLI:
+Whenever `firestore.rules` is updated, deploy the rules to your Firebase project (`shagor-portfolio`) using Firebase CLI:
 ```bash
 npx firebase-tools login
-npx firebase-tools deploy --only firestore:rules --project gen-lang-client-0708274830
+npx firebase-tools deploy --only firestore:rules --project shagor-portfolio
 ```
 > **Important:** In the Firebase Console (**Authentication → Settings → Authorized domains**), ensure your production domain (`shagor-portfolio.bond` and `www.shagor-portfolio.bond`) is added so Google Sign-In works on the live `/admin` page.
 
