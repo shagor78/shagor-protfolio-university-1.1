@@ -276,8 +276,10 @@ test('mergePortfolioContentWithVault preserves custom posts/images and honors de
   assert.deepEqual(combinedDeletes.blogPosts?.sort(), [BLOG_POSTS[1].id, BLOG_POSTS[2].id].sort());
 });
 
-test('isValidAdminLoginIdentifier and formatFirebaseAuthError handle static Firebase vs Express login rules', () => {
+test('isValidAdminLoginIdentifier and formatFirebaseAuthError handle static Firebase vs Express/Vercel login rules', () => {
   assert.equal(isValidAdminLoginIdentifier('shagor.admin', 'express'), true);
+  assert.equal(isValidAdminLoginIdentifier('shagor.admin', 'vercel'), true);
+  assert.equal(isValidAdminLoginIdentifier('ab', 'vercel'), false);
   assert.equal(isValidAdminLoginIdentifier('shagor.admin', 'firebase'), false);
   assert.equal(isValidAdminLoginIdentifier('shagor.cst@gmail.com', 'firebase'), true);
 

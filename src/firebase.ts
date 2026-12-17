@@ -81,16 +81,32 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+async function hasLocalExpressBackend(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  try {
+    const res = await fetch('/api/portfolio', { method: 'GET', cache: 'no-store' });
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    return res.ok && ct.includes('application/json');
+  } catch {
+    return false;
+  }
+}
+
 let connectionCheckStarted = false;
 
 export async function testFirestoreConnection(): Promise<void> {
   if (connectionCheckStarted || typeof window === 'undefined') return;
   connectionCheckStarted = true;
+  if (await hasLocalExpressBackend()) {
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.warn(
+        `Firestore database "${resolvedDatabaseId || '(default)'}" on project "${firebaseProjectId}" is offline or not created yet. Create Firestore Database in Firebase Console and deploy firestore.rules.`,
+      );
     }
   }
 }

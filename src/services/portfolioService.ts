@@ -147,6 +147,9 @@ export function formatCmsError(err: unknown, fallback: string): string {
         }
         return `Permission denied on ${parsed.path || 'database'}. Verify you are signed in with an authorized admin account and firestore.rules is deployed to "${firebaseProjectId}".`;
       }
+      if (inner.toLowerCase().includes('offline') || inner.toLowerCase().includes('not found')) {
+        return `Firestore database "(default)" on project "${firebaseProjectId}" is not created yet or is offline. Open Firebase Console → Firestore Database → Create database, then publish firestore.rules.`;
+      }
       return inner;
     } catch {
       return raw;
@@ -173,7 +176,7 @@ function timestampToIso(value: unknown): string {
 }
 
 export interface AdminAuthStatus {
-  backend: 'express' | 'firebase';
+  backend: 'express' | 'vercel' | 'firebase';
   hasCustomCredentials: boolean;
   envConfigured: boolean;
 }
@@ -890,6 +893,26 @@ export async function seedDefaultPortfolioToFirestore(): Promise<void> {
     return;
   }
 
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    const vault = await readPersistentVaultAsync();
+    const current: PortfolioContent = {
+      settings: vault.settings || DEFAULT_PORTFOLIO_CONTENT.settings,
+      navItems: (vault.collections.navItems as NavItem[] | undefined) || [],
+      heroStats: (vault.collections.heroStats as HeroStat[] | undefined) || [],
+      heroStackTiles: (vault.collections.heroStackTiles as HeroStackTile[] | undefined) || [],
+      educationItems: (vault.collections.educationItems as EducationItem[] | undefined) || [],
+      trainingCourses: (vault.collections.trainingCourses as TrainingCourseItem[] | undefined) || [],
+      experiences: (vault.collections.experiences as ExperienceItem[] | undefined) || [],
+      projects: (vault.collections.projects as ProjectItem[] | undefined) || [],
+      skillCategories: (vault.collections.skillCategories as SkillCategory[] | undefined) || [],
+      blogPosts: (vault.collections.blogPosts as BlogPost[] | undefined) || [],
+    };
+    const restored = mergePortfolioContentNonDestructive(current, DEFAULT_PORTFOLIO_CONTENT, {});
+    await recordFullContentInVault(restored);
+    writeCachedPortfolioFallback(restored);
+    return;
+  }
+
   await seedDefaultPortfolioToFirestoreInternal();
 }
 
@@ -917,6 +940,11 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
         updatedAt: serverTimestamp(),
       }).catch((err) => console.warn('Cloud Firestore settings mirror warning:', err));
     }
+    return;
+  }
+
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    recordSavedSettingsInVault(checked.payload);
     return;
   }
 
@@ -968,6 +996,11 @@ async function saveCmsDocument<T extends { id: string }>(
     return;
   }
 
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    recordSavedItemInVault(colName, sanitizedWithId as { id: string; order?: number });
+    return;
+  }
+
   await ensureFirestoreSeededBeforeWrite();
   const sanitized = sanitizeCmsPayload(colName, item);
   const path = `${colName}/${item.id}`;
@@ -1015,6 +1048,13 @@ export async function saveNavItemsOrder(items: NavItem[]): Promise<void> {
         });
       }
       await batch.commit().catch((err) => console.warn('Cloud Firestore nav order mirror warning:', err));
+    }
+    return;
+  }
+
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    for (const ordered of orderedNavItems) {
+      recordSavedItemInVault('navItems', ordered);
     }
     return;
   }
@@ -1243,6 +1283,12 @@ export async function deleteBlogComment(postId: string, commentId: string): Prom
     return;
   }
 
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    throw new Error(
+      'Deleting public visitor comments stored in Cloud Firestore requires connecting Google Admin once.',
+    );
+  }
+
   const path = `blogPosts/${postId}/comments/${commentId}`;
   try {
     await deleteDoc(doc(db, 'blogPosts', postId, 'comments', commentId));
@@ -1268,6 +1314,11 @@ export async function deleteCmsDocument(colName: CmsCollectionName, id: string):
     if (await canMirrorToFirestoreAsAdmin()) {
       await deleteDoc(doc(db, colName, id)).catch(() => {});
     }
+    return;
+  }
+
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    recordDeletedItemInVault(colName, id);
     return;
   }
 
@@ -1548,13 +1599,13 @@ export async function exportPortfolioBackup(): Promise<PortfolioBackupBundle> {
     return parseJsonResponse<PortfolioBackupBundle>(response, 'Failed to export portfolio backup.');
   }
 
-  const cloud = await fetchPortfolioContentFromFirestore(true);
-  const postIds = cloud.content.blogPosts.slice(0, 100).map((p) => p.id);
+  const current = await fetchPortfolioContent(true);
+  const postIds = current.content.blogPosts.slice(0, 100).map((p) => p.id);
   const comments = postIds.length > 0 ? await fetchBlogComments(postIds) : [];
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
-    content: cloud.content,
+    content: current.content,
     blogComments: comments,
   };
 }
@@ -1595,7 +1646,7 @@ export async function importPortfolioBackup(
     return;
   }
 
-  const current = await fetchPortfolioContentFromFirestore(true);
+  const current = await fetchPortfolioContent(true);
   const mergedContent =
     mode === 'replace'
       ? (bundle.content as PortfolioContent)
@@ -1604,6 +1655,13 @@ export async function importPortfolioBackup(
           bundle.content as PortfolioContent,
           {},
         );
+
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    await recordFullContentInVault(mergedContent, mode === 'replace');
+    writeCachedPortfolioFallback(mergedContent);
+    return;
+  }
+
   await writeFullContentToFirestore(
     mergedContent,
     Array.isArray(bundle.blogComments) ? bundle.blogComments : [],
@@ -1735,6 +1793,10 @@ export async function fetchContactMessages(): Promise<ContactMessageItem[]> {
     return Array.isArray(data.messages) ? data.messages : [];
   }
 
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    return [];
+  }
+
   try {
     const snap = await getDocs(
       query(collection(db, 'contactMessages'), orderBy('createdAt', 'desc'), limit(100)),
@@ -1783,6 +1845,10 @@ export async function updateContactMessageStatus(
     return;
   }
 
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    throw new Error('Updating Cloud Firestore inquiries requires connecting Google Admin.');
+  }
+
   const path = `contactMessages/${id}`;
   try {
     await updateDoc(doc(db, 'contactMessages', id), { status });
@@ -1802,6 +1868,10 @@ export async function deleteContactMessage(id: string): Promise<void> {
     });
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to delete inquiry.');
     return;
+  }
+
+  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
+    throw new Error('Deleting Cloud Firestore inquiries requires connecting Google Admin.');
   }
 
   const path = `contactMessages/${id}`;
@@ -1825,9 +1895,26 @@ export async function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
         };
       }
     } catch {
-      // Fall through to Firebase mode
+      // Fall through to serverless / Firebase mode
     }
   }
+
+  try {
+    const response = await fetch('/api/auth/status', { method: 'GET', cache: 'no-store' });
+    if (response.ok && isJsonResponse(response)) {
+      const data = (await response.json()) as Partial<AdminAuthStatus>;
+      if (data.backend === 'vercel') {
+        return {
+          backend: 'vercel',
+          hasCustomCredentials: Boolean(data.hasCustomCredentials),
+          envConfigured: Boolean(data.envConfigured),
+        };
+      }
+    }
+  } catch {
+    // Fall through to Firebase mode
+  }
+
   return {
     backend: 'firebase',
     hasCustomCredentials: true,
@@ -1866,10 +1953,10 @@ export function mapFirebaseAuthError(err: unknown, fallback: string): string {
 export async function signInAdminWithPassword(
   identifier: string,
   password: string,
-): Promise<{ mode: 'express' | 'firebase'; username: string }> {
+): Promise<{ mode: 'express' | 'vercel' | 'firebase'; username: string }> {
   const trimmedId = identifier.trim();
   if (!trimmedId || !password) {
-    throw new Error('Please enter both your username/email and password.');
+    throw new Error('Please enter both your username and password.');
   }
 
   if (await isExpressBackendAvailable()) {
@@ -1885,6 +1972,22 @@ export async function signInAdminWithPassword(
     memoryAdminToken = data.token;
     memoryAdminUsername = data.username;
     return { mode: 'express', username: data.username };
+  }
+
+  const authStatus = await fetchAdminAuthStatus();
+  if (authStatus.backend === 'vercel') {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: trimmedId, password }),
+    });
+    const data = await parseJsonResponse<{ ok: boolean; token: string; username: string }>(
+      response,
+      'Invalid username or password.',
+    );
+    memoryAdminToken = data.token;
+    memoryAdminUsername = data.username;
+    return { mode: 'vercel', username: data.username };
   }
 
   try {
@@ -1950,6 +2053,11 @@ export async function updateAdminCredentials(input: {
 
   const user = auth.currentUser;
   if (!user) {
+    if (memoryAdminToken) {
+      throw new Error(
+        'On Vercel, admin login credentials are managed via ADMIN_USERNAME and ADMIN_PASSWORD in Vercel Project Settings → Environment Variables.',
+      );
+    }
     throw new Error('Please sign in first to update credentials.');
   }
 

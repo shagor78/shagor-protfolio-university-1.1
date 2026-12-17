@@ -39,7 +39,8 @@ A full-stack DevOps & Cloud Engineering portfolio web application with an integr
    - **File-Backed JSON Store:** `server/localDb.ts` persists all portfolio collections, settings, blog comments, and contact inquiries in `data/portfolio-db.json`
 
 ### Hosting, Routing & Quality Tooling
-- **SPA Routing & Hosting:** `vercel.json` rewrites all sub-routes (`/admin`, `/projects/:slug`, etc.) to `/index.html` so direct URL visits and browser refreshes never return `404` on Vercel
+- **Vercel Serverless Admin Auth (`/api/auth/*`):** Supports simple username & password sign-in on Vercel via `ADMIN_USERNAME` and `ADMIN_PASSWORD` environment variables (`/api/auth/status`, `/api/auth/login`, `/api/auth/session`)
+- **SPA Routing & Hosting:** `vercel.json` excludes `/api/*` from the SPA catch-all rewrite and routes `/admin`, `/projects/:slug`, etc. to `/index.html` so direct URL visits and browser refreshes never return `404` on Vercel
 - **Testing & Linting:** `tsx --test` unit test suites, `tsc --noEmit` TypeScript checking, and ESLint (`eslint.config.mjs`)
 
 ---

@@ -132,7 +132,11 @@ export function AccountSecurityEditor() {
               Storage Mode
             </div>
             <div className="mt-1 text-sm font-bold text-sky-300">
-              {authStatus.backend === 'express' ? 'Local Node Server (scrypt)' : 'Firebase Cloud Auth'}
+              {authStatus.backend === 'express'
+                ? 'Local Node Server (scrypt)'
+                : authStatus.backend === 'vercel'
+                  ? 'Vercel Env Auth (ADMIN_USERNAME)'
+                  : 'Firebase Cloud Auth'}
             </div>
           </div>
           <div className="rounded-lg border border-white/10 bg-[#071133]/70 px-4 py-3">
@@ -158,9 +162,15 @@ export function AccountSecurityEditor() {
           <h3 className="text-sm font-bold text-white">Change Username &amp; Password</h3>
         </div>
 
-        {!requiresCurrentPassword && (
+        {!requiresCurrentPassword && authStatus.backend !== 'vercel' && (
           <div className="rounded-xl border border-sky-400/25 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
             You are currently authenticated via Google Administrator sign-in. Set your custom username and password below so you can sign in directly with them next time.
+          </div>
+        )}
+
+        {authStatus.backend === 'vercel' && (
+          <div className="rounded-xl border border-sky-400/25 bg-sky-500/10 px-4 py-3 text-xs text-sky-200">
+            You are signed in using Vercel Environment Variables (<strong>ADMIN_USERNAME</strong> and <strong>ADMIN_PASSWORD</strong>). To change your Vercel admin username or password, update those variables in Vercel Project Settings and redeploy.
           </div>
         )}
 

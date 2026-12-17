@@ -434,7 +434,7 @@ export function AdminDashboard({
                     autoComplete="username"
                     value={loginUsername}
                     onChange={(e) => setLoginUsername(e.target.value)}
-                    placeholder="shagor.cst@gmail.com"
+                    placeholder={isFirebaseStatic ? 'shagor.cst@gmail.com' : 'Enter admin username'}
                     className="w-full bg-transparent pr-7 text-sm text-white placeholder:text-slate-300/45 focus:outline-none"
                   />
                   {isUsernameValid && (
@@ -584,7 +584,15 @@ export function AdminDashboard({
 
                 {showForgotHelp && (
                   <div className="w-full rounded-lg border border-white/15 bg-[#383b50] px-3.5 py-2.5 text-left text-[11px] leading-relaxed text-slate-200">
-                    Sign in using your verified <strong>Google Administrator</strong> account (<strong>shagor.cst@gmail.com</strong>), then open <strong>Username &amp; Password</strong> inside the Admin Panel to set or update a password anytime.
+                    {authStatus.backend === 'vercel' ? (
+                      <>
+                        Set or update <strong>ADMIN_USERNAME</strong> and <strong>ADMIN_PASSWORD</strong> in your <strong>Vercel Project Settings → Environment Variables</strong> and redeploy.
+                      </>
+                    ) : (
+                      <>
+                        Sign in using your verified <strong>Google Administrator</strong> account (<strong>shagor.cst@gmail.com</strong>), then open <strong>Username &amp; Password</strong> inside the Admin Panel to set or update a password anytime.
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -1096,7 +1104,9 @@ export function AdminDashboard({
                         ? user
                           ? 'Auto-mirroring saves to both Local Database and Cloud Firestore (Vercel).'
                           : 'Sign in with Google Admin or sync anytime so local posts & images stay synced with Vercel.'
-                        : 'Connected directly to Cloud Firestore — all posts and inline images persist across every site update.'}
+                        : user
+                          ? 'Connected directly to Cloud Firestore — all posts and inline images persist across every site update.'
+                          : 'Browser Vault Active — changes are saved in this browser. Connect Google Admin anytime to sync across devices via Cloud Firestore.'}
                     </p>
                   </div>
                 </div>
@@ -1115,7 +1125,7 @@ export function AdminDashboard({
                 )}
 
                 <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
-                  {authStatus.backend === 'express' && !user && (
+                  {(authStatus.backend === 'express' || authStatus.backend === 'vercel') && !user && (
                     <button
                       type="button"
                       disabled={signingIn}

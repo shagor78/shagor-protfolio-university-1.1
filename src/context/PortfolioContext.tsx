@@ -160,7 +160,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       setAuthError(null);
       try {
         const result = await signInAdminWithPassword(username, password);
-        if (result.mode === 'express') {
+        if (result.mode === 'express' || result.mode === 'vercel') {
           setExpressUsername(result.username);
           await loadContent(true);
         }

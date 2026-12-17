@@ -26,7 +26,7 @@ export function isAuthorizedAdminEmail(email?: string | null): boolean {
 
 export function isValidAdminLoginIdentifier(
   identifier: string,
-  backend: 'express' | 'firebase',
+  backend: 'express' | 'vercel' | 'firebase',
 ): boolean {
   const trimmed = identifier.trim();
   if (backend === 'firebase') {
