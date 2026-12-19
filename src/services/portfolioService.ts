@@ -151,10 +151,17 @@ export function formatCmsError(err: unknown, fallback: string): string {
       const parsed = JSON.parse(raw) as { error?: string; path?: string };
       const inner = parsed.error || fallback;
       if (inner.toLowerCase().includes('permission')) {
-        if (parsed.path === 'siteSettings/main') {
+        const targetPath = parsed.path || '';
+        if (targetPath === 'siteSettings/main') {
           return `Firestore rules on project "${firebaseProjectId}" are not deployed yet (public read blocked on siteSettings/main). Publish firestore.rules in Firebase Console → Firestore Database → Rules or run: npx firebase-tools deploy --only firestore:rules --project ${firebaseProjectId}`;
         }
-        return `Permission denied on ${parsed.path || 'database'}. Verify you are signed in with an authorized admin account and firestore.rules is deployed to "${firebaseProjectId}".`;
+        if (/^blogPosts\/[^/]+\/comments\//.test(targetPath)) {
+          return `Comments are currently blocked by Firestore security rules on "${firebaseProjectId}". Publish firestore.rules and make sure this blog post is saved as public in Cloud Firestore.`;
+        }
+        if (/^contactMessages\//.test(targetPath)) {
+          return `Message submission is currently blocked by Firestore security rules on "${firebaseProjectId}". Publish firestore.rules to allow public contact messages.`;
+        }
+        return `Permission denied on ${targetPath || 'database'}. Verify you are signed in with an authorized admin account and firestore.rules is deployed to "${firebaseProjectId}".`;
       }
       if (inner.toLowerCase().includes('offline') || inner.toLowerCase().includes('not found')) {
         return `Firestore database "(default)" on project "${firebaseProjectId}" is not created yet or is offline. Open Firebase Console → Firestore Database → Create database, then publish firestore.rules.`;
@@ -968,6 +975,32 @@ export async function addBlogComment(
       createdAt: new Date().toISOString(),
     };
   } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code === 'permission-denied') {
+      try {
+        const postSnap = await getDoc(doc(db, 'blogPosts', postId));
+        if (!postSnap.exists()) {
+          throw new Error(
+            'This post has not been saved to Cloud Firestore yet, so comments cannot be posted. Sign in to Admin Dashboard and save/sync this post first.',
+          );
+        }
+        const visibility = (postSnap.data() as { visibility?: unknown })?.visibility;
+        if (visibility !== 'public') {
+          throw new Error('Comments are only enabled for published (public) blog posts.');
+        }
+      } catch (checkErr) {
+        if (
+          checkErr instanceof Error &&
+          (checkErr.message.includes('has not been saved to Cloud Firestore') ||
+            checkErr.message.includes('only enabled for published'))
+        ) {
+          throw checkErr;
+        }
+      }
+    }
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
