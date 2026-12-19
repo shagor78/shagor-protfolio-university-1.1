@@ -20,6 +20,7 @@ import {
   resolveViewModeFromLocation,
   ThemeMode,
 } from './utils/portfolioLogic';
+import { downloadFileSafely } from './utils/mediaUtils';
 
 const THEME_STORAGE_KEY = 'portfolio_theme_v1';
 
@@ -270,13 +271,19 @@ function PortfolioShell() {
             >
               {settings.email}
             </a>
-            <a
-              href={settings.resumePdfUrl}
-              download={settings.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf'}
-              className="text-sky-300 hover:text-white transition-colors"
+            <button
+              type="button"
+              onClick={() =>
+                void downloadFileSafely(
+                  settings.resumePdfUrl,
+                  settings.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf',
+                  '.pdf',
+                )
+              }
+              className="text-sky-300 hover:text-white transition-colors cursor-pointer"
             >
               {settings.footerResumeLabel}
-            </a>
+            </button>
           </div>
         </div>
       </footer>

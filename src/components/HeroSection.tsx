@@ -18,6 +18,7 @@ import { ServerSkylineBackdrop } from './TechIcons';
 import { HeroDevOpsVisual } from './HeroDevOpsVisual';
 import { PdfCanvasViewer } from './PdfCanvasViewer';
 import { buildAnimatedNameWords } from '../utils/portfolioLogic';
+import { downloadFileSafely, openFileInNewTabSafely } from '../utils/mediaUtils';
 
 interface HeroSectionProps {
   onNavigate: (sectionId: NavSectionId) => void;
@@ -282,23 +283,28 @@ export function HeroSection({ onNavigate, onSelectStackSkill }: HeroSectionProps
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
-                <a
-                  href={settings.resumePdfUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/15 hover:text-white transition-colors"
+                <button
+                  type="button"
+                  onClick={() => openFileInNewTabSafely(settings.resumePdfUrl)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
                 >
                   <span>Open Tab</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-                <a
-                  href={settings.resumePdfUrl}
-                  download={settings.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf'}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 transition-colors"
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void downloadFileSafely(
+                      settings.resumePdfUrl,
+                      settings.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf',
+                      '.pdf',
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 transition-colors cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Download PDF</span>
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={() => setResumeOpen(false)}

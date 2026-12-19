@@ -35,6 +35,7 @@ import {
   fetchContactMessages,
   formatCmsError,
   importPortfolioBackup,
+  isFirebaseAdminSessionActive,
   PortfolioBackupBundle,
   syncLocalAndCloudPortfolio,
 } from '../../services/portfolioService';
@@ -123,7 +124,26 @@ export function AdminDashboard({
   const [blogComments, setBlogComments] = useState<BlogComment[]>([]);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [firebaseAdminReady, setFirebaseAdminReady] = useState<boolean>(false);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!user) {
+      setFirebaseAdminReady(false);
+      return;
+    }
+    isFirebaseAdminSessionActive()
+      .then((ok) => {
+        if (active) setFirebaseAdminReady(ok);
+      })
+      .catch(() => {
+        if (active) setFirebaseAdminReady(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -132,7 +152,7 @@ export function AdminDashboard({
         setUnreadInboxCount(msgs.filter((m) => m.status === 'unread').length);
       })
       .catch(() => {});
-  }, [isAdmin]);
+  }, [isAdmin, firebaseAdminReady]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -907,6 +927,26 @@ export function AdminDashboard({
               {loadWarning}
             </div>
           )}
+          {authStatus.backend !== 'express' && !firebaseAdminReady && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/45 bg-amber-950/40 px-4 py-3 text-xs leading-relaxed text-amber-100"
+            >
+              <div className="min-w-0 flex-1">
+                <strong className="font-bold text-amber-200">Read-Only Cloud Session:</strong>{' '}
+                You are signed in with a password session without verified Google Admin access. Saving posts, settings, or uploading PDFs/images to the live Firebase database requires signing in with your verified Google Admin account.
+              </div>
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void handleGoogleSignIn()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer"
+              >
+                <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Sign in with Google Admin</span>
+              </button>
+            </div>
+          )}
           {activeTab === 'overview' && (
             <div className="space-y-6">
               {/* 5-Column Metric Strip */}
@@ -1101,12 +1141,12 @@ export function AdminDashboard({
                     </h2>
                     <p className="text-xs text-slate-400">
                       {authStatus.backend === 'express'
-                        ? user
-                          ? 'Auto-mirroring saves to both Local Database and Cloud Firestore (Vercel).'
-                          : 'Sign in with Google Admin or sync anytime so local posts & images stay synced with Vercel.'
-                        : user
-                          ? 'Connected directly to Cloud Firestore — all posts and inline images persist across every site update.'
-                          : 'Browser Vault Active — changes are saved in this browser. Connect Google Admin anytime to sync across devices via Cloud Firestore.'}
+                        ? firebaseAdminReady
+                          ? 'Local Express database active and mirroring to Cloud Firestore & Firebase Storage.'
+                          : 'Local Express database active. Connect Google Admin to enable Firebase Cloud Storage & Firestore sync.'
+                        : firebaseAdminReady
+                          ? 'Connected directly to Cloud Firestore & Firebase Storage — all changes persist across every browser and device.'
+                          : 'Sign in with your verified Google Admin account to save changes and upload media to Cloud Firestore & Firebase Storage.'}
                     </p>
                   </div>
                 </div>
@@ -1125,7 +1165,7 @@ export function AdminDashboard({
                 )}
 
                 <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
-                  {(authStatus.backend === 'express' || authStatus.backend === 'vercel') && !user && (
+                  {(authStatus.backend === 'express' || authStatus.backend === 'vercel') && !firebaseAdminReady && (
                     <button
                       type="button"
                       disabled={signingIn}
@@ -1268,7 +1308,11 @@ export function AdminDashboard({
           )}
 
           {activeTab === 'site' && (
-            <ProfileNavbarEditor settings={content.settings} onSaved={refreshContent} />
+            <ProfileNavbarEditor
+              settings={content.settings}
+              portfolioContent={content}
+              onSaved={refreshContent}
+            />
           )}
 
           {activeTab === 'hero' && (
@@ -1287,7 +1331,11 @@ export function AdminDashboard({
             <div className="space-y-6">
               <AboutCopyEditor settings={content.settings} onSaved={refreshContent} />
               <EducationEditor items={content.educationItems} onSaved={refreshContent} />
-              <TrainingCoursesEditor items={content.trainingCourses} onSaved={refreshContent} />
+              <TrainingCoursesEditor
+                items={content.trainingCourses}
+                portfolioContent={content}
+                onSaved={refreshContent}
+              />
             </div>
           )}
 
@@ -1318,7 +1366,11 @@ export function AdminDashboard({
                   { key: 'projectsTitle', label: 'Section Headline', multiline: true },
                 ]}
               />
-              <ProjectsEditor items={content.projects} onSaved={refreshContent} />
+              <ProjectsEditor
+                items={content.projects}
+                portfolioContent={content}
+                onSaved={refreshContent}
+              />
             </div>
           )}
 
@@ -1347,18 +1399,18 @@ export function AdminDashboard({
                     <div className="flex items-center gap-2 text-xs font-bold text-white">
                       <Cloud className="h-4 w-4 text-sky-400 shrink-0" aria-hidden="true" />
                       <span>
-                        {user
-                          ? 'Cloud Sync & Browser Vault Active'
-                          : 'Browser Vault Active — Connect Google Admin for Cross-Device Cloud Sync'}
+                        {firebaseAdminReady
+                          ? 'Local Database + Cloud Firestore Sync Active'
+                          : 'Local Express Database Active'}
                       </span>
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-400">
-                      {user
-                        ? 'Every blog post and image is saved in your Browser Vault, Local DB, and Cloud Firestore (Vercel).'
-                        : 'Your posts & images are automatically backed up in this browser across AI Studio updates. Connect Google Admin once to also push them to Vercel Cloud Firestore.'}
+                      {firebaseAdminReady
+                        ? 'Every blog post and uploaded asset is saved persistently to the backend database and mirrored to Cloud Firestore.'
+                        : 'Blog posts are saved to the local Express database. Sign in with Google Admin once to sync with Cloud Firestore & Firebase Storage.'}
                     </p>
                   </div>
-                  {!user ? (
+                  {!firebaseAdminReady ? (
                     <button
                       type="button"
                       disabled={signingIn}
@@ -1395,7 +1447,11 @@ export function AdminDashboard({
                   { key: 'blogSubtitle', label: 'Page Subtitle', multiline: true },
                 ]}
               />
-              <BlogPostsEditor items={content.blogPosts} onSaved={refreshContent} />
+              <BlogPostsEditor
+                items={content.blogPosts}
+                portfolioContent={content}
+                onSaved={refreshContent}
+              />
             </div>
           )}
 

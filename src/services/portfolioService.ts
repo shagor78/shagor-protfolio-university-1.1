@@ -31,6 +31,12 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 import {
+  deleteObject,
+  getDownloadURL,
+  ref as storageRef,
+  uploadBytesResumable,
+} from 'firebase/storage';
+import {
   BlogComment,
   BlogPost,
   ContactMessageItem,
@@ -50,20 +56,17 @@ import {
   auth,
   db,
   firebaseProjectId,
+  firebaseStorageBucket,
   handleFirestoreError,
   OperationType,
+  storage,
   testFirestoreConnection,
 } from '../firebase';
 import {
-  ALL_CMS_COLLECTION_KEYS,
-  combineDeletedDocIdsMap,
   formatFirebaseAuthError,
   isAuthorizedAdminEmail,
   isValidDocumentId,
-  MAX_DATA_URL_LENGTH,
   mergePortfolioContentNonDestructive,
-  mergePortfolioContentWithVault,
-  type PersistentVaultData,
   sanitizeBlogPost,
   sanitizeEducationItem,
   sanitizeExperienceItem,
@@ -79,6 +82,12 @@ import {
   UploadKind,
   validateUploadFile,
 } from '../utils/cmsValidation';
+import {
+  buildStorageObjectPath,
+  extractFirebaseStoragePath,
+  formatStorageError,
+  isMediaUrlReferencedElsewhere,
+} from '../utils/mediaUtils';
 
 export type CmsCollectionName =
   | 'navItems'
@@ -394,19 +403,6 @@ async function fetchPortfolioContentFromFirestore(includeDrafts: boolean): Promi
   };
 }
 
-async function ensureFirestoreSeededBeforeWrite(): Promise<void> {
-  const settingsRef = doc(db, 'siteSettings', 'main');
-  let snap;
-  try {
-    snap = await getDoc(settingsRef);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'siteSettings/main');
-  }
-  if (!snap.exists()) {
-    await seedDefaultPortfolioToFirestoreInternal();
-  }
-}
-
 async function seedDefaultPortfolioToFirestoreInternal(): Promise<void> {
   const settingsRef = doc(db, 'siteSettings', 'main');
   let existingSettingsSnap;
@@ -473,236 +469,17 @@ async function canMirrorToFirestoreAsAdmin(): Promise<boolean> {
   }
 }
 
+export async function isFirebaseAdminSessionActive(): Promise<boolean> {
+  return canMirrorToFirestoreAsAdmin();
+}
+
+function requireCloudAdminError(action: string): Error {
+  return new Error(
+    `To ${action} on the live site, sign in with your verified Google Admin account. No changes were saved to the cloud database.`,
+  );
+}
+
 const PORTFOLIO_CACHE_KEY = 'portfolio_last_good_content_v1';
-const PORTFOLIO_VAULT_KEY = 'portfolio_persistent_vault_v1';
-const IDB_DB_NAME = 'shagor_portfolio_vault_db';
-const IDB_STORE_NAME = 'vault';
-const IDB_RECORD_KEY = 'primary_v1';
-
-function normalizeVaultShape(raw: Partial<PersistentVaultData> | null | undefined): PersistentVaultData {
-  if (!raw || typeof raw !== 'object') {
-    return { collections: {}, deletedDocIds: {} };
-  }
-  return {
-    settings: raw.settings,
-    collections: raw.collections && typeof raw.collections === 'object' ? raw.collections : {},
-    deletedDocIds: raw.deletedDocIds && typeof raw.deletedDocIds === 'object' ? raw.deletedDocIds : {},
-  };
-}
-
-function readLocalVaultSync(): PersistentVaultData {
-  if (typeof window === 'undefined') {
-    return { collections: {}, deletedDocIds: {} };
-  }
-  try {
-    const raw = window.localStorage.getItem(PORTFOLIO_VAULT_KEY);
-    if (!raw) return { collections: {}, deletedDocIds: {} };
-    return normalizeVaultShape(JSON.parse(raw) as Partial<PersistentVaultData>);
-  } catch {
-    return { collections: {}, deletedDocIds: {} };
-  }
-}
-
-function writeLocalVaultSync(vault: PersistentVaultData): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const serialized = JSON.stringify(vault);
-    if (serialized.length <= 4_200_000) {
-      window.localStorage.setItem(PORTFOLIO_VAULT_KEY, serialized);
-    }
-  } catch {
-    // Ignore localStorage quota overflow — IndexedDB stores unlimited volume
-  }
-}
-
-function openVaultIdb(): Promise<IDBDatabase | null> {
-  if (typeof window === 'undefined' || !('indexedDB' in window)) {
-    return Promise.resolve(null);
-  }
-  return new Promise((resolve) => {
-    try {
-      const req = window.indexedDB.open(IDB_DB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const database = req.result;
-        if (!database.objectStoreNames.contains(IDB_STORE_NAME)) {
-          database.createObjectStore(IDB_STORE_NAME);
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-async function readVaultIdb(): Promise<PersistentVaultData | null> {
-  const database = await openVaultIdb();
-  if (!database) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = database.transaction(IDB_STORE_NAME, 'readonly');
-      const store = tx.objectStore(IDB_STORE_NAME);
-      const req = store.get(IDB_RECORD_KEY);
-      req.onsuccess = () => {
-        database.close();
-        resolve(req.result ? normalizeVaultShape(req.result as Partial<PersistentVaultData>) : null);
-      };
-      req.onerror = () => {
-        database.close();
-        resolve(null);
-      };
-    } catch {
-      database.close();
-      resolve(null);
-    }
-  });
-}
-
-async function writeVaultIdb(vault: PersistentVaultData): Promise<void> {
-  const database = await openVaultIdb();
-  if (!database) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = database.transaction(IDB_STORE_NAME, 'readwrite');
-      const store = tx.objectStore(IDB_STORE_NAME);
-      store.put(vault, IDB_RECORD_KEY);
-      tx.oncomplete = () => {
-        database.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        database.close();
-        resolve();
-      };
-    } catch {
-      database.close();
-      resolve();
-    }
-  });
-}
-
-function mergeTwoVaults(primary: PersistentVaultData, secondary: PersistentVaultData): PersistentVaultData {
-  const mergedCols: PersistentVaultData['collections'] = {};
-  const mergedDeleted: PersistentVaultData['deletedDocIds'] = {};
-
-  for (const col of ALL_CMS_COLLECTION_KEYS) {
-    const byId = new Map<string, { id: string; order?: number }>();
-    for (const item of secondary.collections[col] || []) {
-      if (item && item.id) byId.set(item.id, item);
-    }
-    for (const item of primary.collections[col] || []) {
-      if (item && item.id) byId.set(item.id, item);
-    }
-    const list = Array.from(byId.values());
-    if (list.length > 0) {
-      mergedCols[col] = list;
-    }
-
-    const delSet = new Set<string>([
-      ...(primary.deletedDocIds[col] || []),
-      ...(secondary.deletedDocIds[col] || []),
-    ]);
-    if (delSet.size > 0) {
-      mergedDeleted[col] = Array.from(delSet).slice(-1000);
-    }
-  }
-
-  return {
-    settings: primary.settings || secondary.settings,
-    collections: mergedCols,
-    deletedDocIds: mergedDeleted,
-  };
-}
-
-async function readPersistentVaultAsync(): Promise<PersistentVaultData> {
-  const localVault = readLocalVaultSync();
-  const idbVault = await readVaultIdb();
-  if (!idbVault) return localVault;
-  return mergeTwoVaults(idbVault, localVault);
-}
-
-async function persistVault(vault: PersistentVaultData): Promise<void> {
-  writeLocalVaultSync(vault);
-  await writeVaultIdb(vault);
-}
-
-function recordSavedSettingsInVault(settings: SiteSettings): void {
-  const vault = readLocalVaultSync();
-  vault.settings = settings;
-  writeLocalVaultSync(vault);
-  void readPersistentVaultAsync().then((full) => {
-    full.settings = settings;
-    return writeVaultIdb(full);
-  });
-}
-
-function recordSavedItemInVault<T extends { id: string; order?: number }>(
-  colName: CmsCollectionName,
-  item: T,
-): void {
-  const apply = (vault: PersistentVaultData): PersistentVaultData => {
-    const list = [...(vault.collections[colName] || [])];
-    const idx = list.findIndex((entry) => entry.id === item.id);
-    if (idx >= 0) {
-      list[idx] = item;
-    } else {
-      list.push(item);
-    }
-    vault.collections[colName] = list;
-    if (vault.deletedDocIds[colName]) {
-      vault.deletedDocIds[colName] = vault.deletedDocIds[colName]!.filter((id) => id !== item.id);
-    }
-    return vault;
-  };
-
-  writeLocalVaultSync(apply(readLocalVaultSync()));
-  void readPersistentVaultAsync().then((full) => writeVaultIdb(apply(full)));
-}
-
-function recordDeletedItemInVault(colName: CmsCollectionName, id: string): void {
-  const apply = (vault: PersistentVaultData): PersistentVaultData => {
-    if (vault.collections[colName]) {
-      vault.collections[colName] = vault.collections[colName]!.filter((entry) => entry.id !== id);
-    }
-    const deleted = vault.deletedDocIds[colName] || [];
-    if (!deleted.includes(id)) {
-      vault.deletedDocIds[colName] = [...deleted, id].slice(-1000);
-    }
-    return vault;
-  };
-
-  writeLocalVaultSync(apply(readLocalVaultSync()));
-  void readPersistentVaultAsync().then((full) => writeVaultIdb(apply(full)));
-}
-
-async function recordFullContentInVault(
-  content: PortfolioContent,
-  replaceMode = false,
-): Promise<void> {
-  const current = replaceMode
-    ? ({ collections: {}, deletedDocIds: {} } satisfies PersistentVaultData)
-    : await readPersistentVaultAsync();
-
-  const incoming: PersistentVaultData = {
-    settings: content.settings,
-    collections: {
-      navItems: content.navItems,
-      heroStats: content.heroStats,
-      heroStackTiles: content.heroStackTiles,
-      educationItems: content.educationItems,
-      trainingCourses: content.trainingCourses,
-      experiences: content.experiences,
-      projects: content.projects,
-      skillCategories: content.skillCategories,
-      blogPosts: content.blogPosts,
-    },
-    deletedDocIds: replaceMode ? {} : current.deletedDocIds,
-  };
-
-  const next = replaceMode ? incoming : mergeTwoVaults(incoming, current);
-  await persistVault(next);
-}
 
 function readCachedPortfolioFallback(): PortfolioContent | null {
   if (typeof window === 'undefined') return null;
@@ -731,31 +508,12 @@ function writeCachedPortfolioFallback(content: PortfolioContent): void {
   }
 }
 
-async function healExpressFromMergedContent(merged: PortfolioContent): Promise<void> {
-  try {
-    if (!memoryAdminToken && !auth.currentUser) return;
-    const authHeader = await getAdminAuthHeader();
-    await fetch('/api/portfolio/sync', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeader,
-      },
-      body: JSON.stringify({ content: merged, mode: 'merge' }),
-    });
-  } catch {
-    // Non-blocking auto-heal
-  }
-}
-
 export async function fetchPortfolioContent(includeDrafts: boolean): Promise<{
   content: PortfolioContent;
   isSeeded: boolean;
   needsNavSeed: boolean;
   loadWarning?: string;
 }> {
-  const vault = await readPersistentVaultAsync();
-
   if (expressKnownAvailable !== false) {
     const headers: Record<string, string> = {};
     if (includeDrafts) {
@@ -787,7 +545,7 @@ export async function fetchPortfolioContent(includeDrafts: boolean): Promise<{
           deletedDocIds?: Record<string, string[]>;
         }>(response, 'Failed to load portfolio data.');
 
-        let combined = localData.content;
+        let authoritative = localData.content;
 
         // Only merge extra Cloud Firestore records in Express mode when signed in as a verified Firebase admin
         // so unauthenticated local/preview page loads never fail on undeployed remote Firestore rules.
@@ -795,45 +553,35 @@ export async function fetchPortfolioContent(includeDrafts: boolean): Promise<{
           try {
             const cloudData = await fetchPortfolioContentFromFirestore(includeDrafts);
             if (cloudData.isSeeded) {
-              combined = mergePortfolioContentNonDestructive(
+              authoritative = mergePortfolioContentNonDestructive(
                 localData.content,
                 cloudData.content,
                 localData.deletedDocIds || {},
               );
             }
           } catch {
-            // Cloud unreachable or rules not deployed yet; continue with local Express DB
+            // Cloud unreachable or rules not deployed yet; continue with authoritative local Express DB
           }
         }
 
-        // Non-destructively merge browser persistent vault so container resets never lose user posts
-        const { merged, hasVaultOverrides } = mergePortfolioContentWithVault(
-          combined,
-          vault,
-          localData.deletedDocIds || {},
-        );
-        const visibleMerged = includeDrafts
-          ? merged
+        const visibleData = includeDrafts
+          ? authoritative
           : {
-              settings: merged.settings,
-              navItems: merged.navItems.filter((item) => item.visibility !== 'draft'),
-              heroStats: merged.heroStats.filter((item) => item.visibility !== 'draft'),
-              heroStackTiles: merged.heroStackTiles.filter((item) => item.visibility !== 'draft'),
-              educationItems: merged.educationItems.filter((item) => item.visibility !== 'draft'),
-              trainingCourses: merged.trainingCourses.filter((item) => item.visibility !== 'draft'),
-              experiences: merged.experiences.filter((item) => item.visibility !== 'draft'),
-              projects: merged.projects.filter((item) => item.visibility !== 'draft'),
-              skillCategories: merged.skillCategories.filter((item) => item.visibility !== 'draft'),
-              blogPosts: merged.blogPosts.filter((item) => item.visibility !== 'draft'),
+              settings: authoritative.settings,
+              navItems: authoritative.navItems.filter((item) => item.visibility !== 'draft'),
+              heroStats: authoritative.heroStats.filter((item) => item.visibility !== 'draft'),
+              heroStackTiles: authoritative.heroStackTiles.filter((item) => item.visibility !== 'draft'),
+              educationItems: authoritative.educationItems.filter((item) => item.visibility !== 'draft'),
+              trainingCourses: authoritative.trainingCourses.filter((item) => item.visibility !== 'draft'),
+              experiences: authoritative.experiences.filter((item) => item.visibility !== 'draft'),
+              projects: authoritative.projects.filter((item) => item.visibility !== 'draft'),
+              skillCategories: authoritative.skillCategories.filter((item) => item.visibility !== 'draft'),
+              blogPosts: authoritative.blogPosts.filter((item) => item.visibility !== 'draft'),
             };
 
-        if (includeDrafts && hasVaultOverrides) {
-          void healExpressFromMergedContent(merged);
-        }
-
-        writeCachedPortfolioFallback(visibleMerged);
+        writeCachedPortfolioFallback(visibleData);
         return {
-          content: visibleMerged,
+          content: visibleData,
           isSeeded: localData.isSeeded,
           needsNavSeed: localData.needsNavSeed,
         };
@@ -845,30 +593,26 @@ export async function fetchPortfolioContent(includeDrafts: boolean): Promise<{
   }
 
   try {
+    // Cloud Firestore is the single authoritative source of truth in production.
+    // Never overlay stale browser localStorage/IndexedDB vault items on top of live Firestore data.
     const cloudResult = await fetchPortfolioContentFromFirestore(includeDrafts);
-    const { merged } = mergePortfolioContentWithVault(cloudResult.content, vault, {});
     if (cloudResult.isSeeded) {
-      writeCachedPortfolioFallback(merged);
+      writeCachedPortfolioFallback(cloudResult.content);
     }
-    return {
-      ...cloudResult,
-      content: merged,
-    };
+    return cloudResult;
   } catch (err) {
     console.error('Firestore read fallback:', err);
     const cached = readCachedPortfolioFallback();
     if (cached) {
-      const { merged } = mergePortfolioContentWithVault(cached, vault, {});
       return {
-        content: merged,
+        content: cached,
         isSeeded: true,
         needsNavSeed: false,
-        loadWarning: formatCmsError(err, 'Unable to reach cloud database; showing last saved copy.'),
+        loadWarning: formatCmsError(err, 'Unable to reach cloud database; showing last fetched copy.'),
       };
     }
-    const { merged } = mergePortfolioContentWithVault(DEFAULT_PORTFOLIO_CONTENT, vault, {});
     return {
-      content: merged,
+      content: DEFAULT_PORTFOLIO_CONTENT,
       isSeeded: false,
       needsNavSeed: false,
       loadWarning: formatCmsError(err, 'Unable to load cloud database; showing defaults.'),
@@ -888,29 +632,15 @@ export async function seedDefaultPortfolioToFirestore(): Promise<void> {
     });
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to restore default content.');
     if (await canMirrorToFirestoreAsAdmin()) {
-      await seedDefaultPortfolioToFirestoreInternal().catch(() => {});
+      await seedDefaultPortfolioToFirestoreInternal().catch((err) => {
+        console.warn('Cloud Firestore seed mirror warning:', err);
+      });
     }
     return;
   }
 
-  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
-    const vault = await readPersistentVaultAsync();
-    const current: PortfolioContent = {
-      settings: vault.settings || DEFAULT_PORTFOLIO_CONTENT.settings,
-      navItems: (vault.collections.navItems as NavItem[] | undefined) || [],
-      heroStats: (vault.collections.heroStats as HeroStat[] | undefined) || [],
-      heroStackTiles: (vault.collections.heroStackTiles as HeroStackTile[] | undefined) || [],
-      educationItems: (vault.collections.educationItems as EducationItem[] | undefined) || [],
-      trainingCourses: (vault.collections.trainingCourses as TrainingCourseItem[] | undefined) || [],
-      experiences: (vault.collections.experiences as ExperienceItem[] | undefined) || [],
-      projects: (vault.collections.projects as ProjectItem[] | undefined) || [],
-      skillCategories: (vault.collections.skillCategories as SkillCategory[] | undefined) || [],
-      blogPosts: (vault.collections.blogPosts as BlogPost[] | undefined) || [],
-    };
-    const restored = mergePortfolioContentNonDestructive(current, DEFAULT_PORTFOLIO_CONTENT, {});
-    await recordFullContentInVault(restored);
-    writeCachedPortfolioFallback(restored);
-    return;
+  if (!(await canMirrorToFirestoreAsAdmin())) {
+    throw requireCloudAdminError('restore default items');
   }
 
   await seedDefaultPortfolioToFirestoreInternal();
@@ -933,7 +663,6 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
       body: JSON.stringify(checked.payload),
     });
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to save site settings.');
-    recordSavedSettingsInVault(checked.payload);
     if (await canMirrorToFirestoreAsAdmin()) {
       await setDoc(doc(db, 'siteSettings', 'main'), {
         ...checked.payload,
@@ -943,9 +672,8 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
     return;
   }
 
-  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
-    recordSavedSettingsInVault(checked.payload);
-    return;
+  if (!(await canMirrorToFirestoreAsAdmin())) {
+    throw requireCloudAdminError('save site settings');
   }
 
   try {
@@ -953,7 +681,6 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
       ...checked.payload,
       updatedAt: serverTimestamp(),
     });
-    recordSavedSettingsInVault(checked.payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'siteSettings/main');
   }
@@ -968,7 +695,7 @@ async function saveCmsDocument<T extends { id: string }>(
     throw new Error(`Invalid ${errorLabel} ID`);
   }
 
-  const sanitizedWithId = { ...sanitizeCmsPayload(colName, item), id: item.id } as T;
+  const sanitized = sanitizeCmsPayload(colName, item);
 
   if (await isExpressBackendAvailable()) {
     const authHeader = await getAdminAuthHeader();
@@ -980,36 +707,29 @@ async function saveCmsDocument<T extends { id: string }>(
           'Content-Type': 'application/json',
           ...authHeader,
         },
-        body: JSON.stringify(item),
+        body: JSON.stringify(sanitized),
       },
     );
     await parseJsonResponse<{ ok: boolean }>(response, `Failed to save ${errorLabel}.`);
-    recordSavedItemInVault(colName, sanitizedWithId as { id: string; order?: number });
     if (await canMirrorToFirestoreAsAdmin()) {
-      await ensureFirestoreSeededBeforeWrite().catch(() => {});
-      const sanitizedMirror = sanitizeCmsPayload(colName, item);
       await setDoc(doc(db, colName, item.id), {
-        ...sanitizedMirror,
+        ...sanitized,
         updatedAt: serverTimestamp(),
       }).catch((err) => console.warn(`Cloud Firestore mirror warning (${colName}/${item.id}):`, err));
     }
     return;
   }
 
-  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
-    recordSavedItemInVault(colName, sanitizedWithId as { id: string; order?: number });
-    return;
+  if (!(await canMirrorToFirestoreAsAdmin())) {
+    throw requireCloudAdminError(`save this ${errorLabel}`);
   }
 
-  await ensureFirestoreSeededBeforeWrite();
-  const sanitized = sanitizeCmsPayload(colName, item);
   const path = `${colName}/${item.id}`;
   try {
     await setDoc(doc(db, colName, item.id), {
       ...sanitized,
       updatedAt: serverTimestamp(),
     });
-    recordSavedItemInVault(colName, sanitizedWithId as { id: string; order?: number });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -1035,9 +755,6 @@ export async function saveNavItemsOrder(items: NavItem[]): Promise<void> {
       body: JSON.stringify({ items }),
     });
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to update navigation order.');
-    for (const ordered of orderedNavItems) {
-      recordSavedItemInVault('navItems', ordered);
-    }
     if (await canMirrorToFirestoreAsAdmin()) {
       const batch = writeBatch(db);
       for (let i = 0; i < orderedNavItems.length; i += 1) {
@@ -1052,14 +769,10 @@ export async function saveNavItemsOrder(items: NavItem[]): Promise<void> {
     return;
   }
 
-  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
-    for (const ordered of orderedNavItems) {
-      recordSavedItemInVault('navItems', ordered);
-    }
-    return;
+  if (!(await canMirrorToFirestoreAsAdmin())) {
+    throw requireCloudAdminError('reorder navigation items');
   }
 
-  await ensureFirestoreSeededBeforeWrite();
   const batch = writeBatch(db);
   for (let i = 0; i < orderedNavItems.length; i += 1) {
     const ordered = orderedNavItems[i];
@@ -1070,9 +783,6 @@ export async function saveNavItemsOrder(items: NavItem[]): Promise<void> {
   }
   try {
     await batch.commit();
-    for (const ordered of orderedNavItems) {
-      recordSavedItemInVault('navItems', ordered);
-    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'navItems');
   }
@@ -1310,162 +1020,127 @@ export async function deleteCmsDocument(colName: CmsCollectionName, id: string):
       },
     );
     await parseJsonResponse<{ ok: boolean }>(response, 'Failed to delete item.');
-    recordDeletedItemInVault(colName, id);
     if (await canMirrorToFirestoreAsAdmin()) {
-      await deleteDoc(doc(db, colName, id)).catch(() => {});
+      await deleteDoc(doc(db, colName, id)).catch((err) => {
+        console.warn(`Cloud Firestore delete mirror warning (${colName}/${id}):`, err);
+      });
     }
     return;
   }
 
-  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
-    recordDeletedItemInVault(colName, id);
-    return;
+  if (!(await canMirrorToFirestoreAsAdmin())) {
+    throw requireCloudAdminError('delete this item');
   }
 
   const path = `${colName}/${id}`;
   try {
     await deleteDoc(doc(db, colName, id));
-    recordDeletedItemInVault(colName, id);
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('Could not read selected file.'));
-      }
-    };
-    reader.onerror = () => reject(new Error('Failed to read selected file.'));
-    reader.readAsDataURL(file);
-  });
-}
+const MIME_EXT_LOOKUP: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/svg+xml': '.svg',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
+};
 
-async function compressImageToDataUrl(file: File, resolvedMime: string): Promise<string> {
-  if (resolvedMime === 'image/svg+xml' || resolvedMime === 'image/gif') {
-    const raw = await readFileAsDataUrl(file);
-    if (raw.length > MAX_DATA_URL_LENGTH) {
-      throw new Error(
-        `Image is too large (${Math.round(file.size / 1024)} KB) for inline storage. Please use a file under 520 KB or paste an HTTPS image link.`,
-      );
-    }
-    return raw;
+export async function deleteUnreferencedStorageAsset(
+  content: PortfolioContent,
+  oldUrl: string,
+  exclude: {
+    collection: 'settings' | 'projects' | 'trainingCourses' | 'blogPosts';
+    id?: string;
+    field?: 'resumePdfUrl' | 'heroPortraitUrl';
+  },
+): Promise<void> {
+  const trimmed = (oldUrl || '').trim();
+  if (!trimmed) return;
+  const objectPath = extractFirebaseStoragePath(trimmed, firebaseStorageBucket);
+  if (!objectPath) return;
+  if (isMediaUrlReferencedElsewhere(content, trimmed, exclude)) return;
+  if (!(await canMirrorToFirestoreAsAdmin())) return;
+  try {
+    await deleteObject(storageRef(storage, objectPath));
+  } catch (err) {
+    console.warn('Non-fatal cleanup warning for replaced Storage asset:', err);
   }
-
-  const rawDataUrl = await readFileAsDataUrl(file);
-  if (rawDataUrl.length <= 450_000) {
-    return rawDataUrl;
-  }
-
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Invalid image file.'));
-    el.src = rawDataUrl;
-  });
-
-  const maxSide = 1400;
-  let width = img.naturalWidth || 1200;
-  let height = img.naturalHeight || 900;
-  if (width > maxSide || height > maxSide) {
-    const ratio = Math.min(maxSide / width, maxSide / height);
-    width = Math.max(1, Math.round(width * ratio));
-    height = Math.max(1, Math.round(height * ratio));
-  }
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Could not process image in browser.');
-  }
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(img, 0, 0, width, height);
-
-  const outputMime = resolvedMime === 'image/png' ? 'image/webp' : 'image/jpeg';
-  for (const quality of [0.82, 0.68, 0.52, 0.38]) {
-    const encoded = canvas.toDataURL(outputMime, quality);
-    if (encoded.length <= MAX_DATA_URL_LENGTH) {
-      return encoded;
-    }
-  }
-
-  // Final scaled-down pass for ultra-high-resolution images so they still fit reliably in Firestore
-  const compactSide = 960;
-  const compactRatio = Math.min(compactSide / width, compactSide / height, 1);
-  const compactCanvas = document.createElement('canvas');
-  compactCanvas.width = Math.max(1, Math.round(width * compactRatio));
-  compactCanvas.height = Math.max(1, Math.round(height * compactRatio));
-  const compactCtx = compactCanvas.getContext('2d');
-  if (compactCtx) {
-    compactCtx.fillStyle = '#ffffff';
-    compactCtx.fillRect(0, 0, compactCanvas.width, compactCanvas.height);
-    compactCtx.drawImage(img, 0, 0, compactCanvas.width, compactCanvas.height);
-    const compactEncoded = compactCanvas.toDataURL('image/jpeg', 0.55);
-    if (compactEncoded.length <= MAX_DATA_URL_LENGTH) {
-      return compactEncoded;
-    }
-  }
-
-  throw new Error(
-    'Image remains too large after compression. Please choose a smaller image or paste an HTTPS URL.',
-  );
 }
 
 export async function uploadPortfolioFile(
   file: File,
   kind: UploadKind,
-): Promise<{ url: string; fileName: string; mimeType: string; size: number }> {
+  options?: { onProgress?: (percent: number) => void },
+): Promise<{
+  url: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  storagePath?: string;
+}> {
   const check = validateUploadFile(file, kind);
   if (!check.valid) {
     throw new Error(check.error || 'Invalid file selected.');
   }
   const resolvedContentType = check.resolvedMime || file.type || 'application/octet-stream';
+  const fallbackExt = MIME_EXT_LOOKUP[resolvedContentType] || '.bin';
+  const isCloudAdmin = await canMirrorToFirestoreAsAdmin();
 
-  // Store images inline as bounded compressed data URLs across ALL environments (Express + Vercel)
-  // so uploaded photos never break with /uploads/ 404s across site updates or static deploys.
-  if (resolvedContentType.startsWith('image/')) {
+  // Primary persistent storage path: Firebase Cloud Storage whenever signed into verified Google Admin.
+  // Works seamlessly in BOTH Vercel production and local Express development without bloating Firestore docs.
+  if (isCloudAdmin) {
+    const objectPath = buildStorageObjectPath(kind, file.name, fallbackExt);
+    const targetRef = storageRef(storage, objectPath);
     try {
-      const inlineImageUrl = await compressImageToDataUrl(file, resolvedContentType);
+      const downloadUrl = await new Promise<string>((resolve, reject) => {
+        const uploadTask = uploadBytesResumable(targetRef, file, {
+          contentType: resolvedContentType,
+          cacheControl: 'public, max-age=3600, must-revalidate',
+          customMetadata: {
+            originalFileName: file.name.slice(0, 120),
+            uploadKind: kind,
+          },
+        });
+        uploadTask.on(
+          'state_changed',
+          (snapshot) => {
+            if (options?.onProgress && snapshot.totalBytes > 0) {
+              options.onProgress(
+                Math.min(100, Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)),
+              );
+            }
+          },
+          (err) => reject(err),
+          () => {
+            getDownloadURL(uploadTask.snapshot.ref)
+              .then(resolve)
+              .catch(reject);
+          },
+        );
+      });
+
+      options?.onProgress?.(100);
       return {
-        url: inlineImageUrl,
+        url: downloadUrl,
         fileName: file.name,
         mimeType: resolvedContentType,
         size: file.size,
+        storagePath: objectPath,
       };
-    } catch (inlineErr) {
-      // Only fall back to Express disk for oversized animated GIFs when Node server is active
-      if (!(resolvedContentType === 'image/gif' && (await isExpressBackendAvailable()))) {
-        throw inlineErr;
-      }
+    } catch (err) {
+      throw new Error(formatStorageError(err, firebaseStorageBucket));
     }
   }
 
-  // For compact PDFs (e.g. certificates), prefer inline storage so they persist seamlessly in cloud sync too
-  if (resolvedContentType === 'application/pdf') {
-    const dataUrl = await readFileAsDataUrl(file);
-    if (dataUrl.length <= MAX_DATA_URL_LENGTH) {
-      return {
-        url: dataUrl,
-        fileName: file.name,
-        mimeType: resolvedContentType,
-        size: file.size,
-      };
-    }
-    if (!(await isExpressBackendAvailable())) {
-      throw new Error(
-        `PDF is ${Math.round(file.size / 1024)} KB, which exceeds the 540 KB limit for direct database storage on static hosting. Please compress the PDF or paste a public Google Drive / HTTPS link below.`,
-      );
-    }
-  }
-
+  // Local Express development fallback when not signed into Firebase Admin.
   if (await isExpressBackendAvailable()) {
     const authHeader = await getAdminAuthHeader();
     const response = await fetch(`/api/upload?kind=${encodeURIComponent(kind)}`, {
@@ -1484,8 +1159,9 @@ export async function uploadPortfolioFile(
       size?: number;
     }>(response, 'Upload failed.');
     if (!data.url) {
-      throw new Error('Upload failed.');
+      throw new Error('Upload failed: server did not return a file URL.');
     }
+    options?.onProgress?.(100);
     return {
       url: data.url,
       fileName: data.fileName || file.name,
@@ -1494,9 +1170,7 @@ export async function uploadPortfolioFile(
     };
   }
 
-  throw new Error(
-    'Direct video file upload requires the Node server. On static hosting, paste a hosted MP4/WebM HTTPS URL instead.',
-  );
+  throw requireCloudAdminError('upload files to cloud storage');
 }
 
 export interface PortfolioBackupBundle {
@@ -1636,7 +1310,6 @@ export async function importPortfolioBackup(
       response,
       'Failed to import portfolio backup.',
     );
-    await recordFullContentInVault(synced.content, mode === 'replace');
     if (await canMirrorToFirestoreAsAdmin()) {
       await writeFullContentToFirestore(
         synced.content,
@@ -1644,6 +1317,10 @@ export async function importPortfolioBackup(
       );
     }
     return;
+  }
+
+  if (!(await canMirrorToFirestoreAsAdmin())) {
+    throw requireCloudAdminError('restore a portfolio backup');
   }
 
   const current = await fetchPortfolioContent(true);
@@ -1656,17 +1333,10 @@ export async function importPortfolioBackup(
           {},
         );
 
-  if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
-    await recordFullContentInVault(mergedContent, mode === 'replace');
-    writeCachedPortfolioFallback(mergedContent);
-    return;
-  }
-
   await writeFullContentToFirestore(
     mergedContent,
     Array.isArray(bundle.blogComments) ? bundle.blogComments : [],
   );
-  await recordFullContentInVault(mergedContent, mode === 'replace');
 }
 
 export async function syncLocalAndCloudPortfolio(): Promise<{
@@ -1679,12 +1349,10 @@ export async function syncLocalAndCloudPortfolio(): Promise<{
 
   if (!isExpress) {
     const cloud = await fetchPortfolioContentFromFirestore(true);
-    const vault = await readPersistentVaultAsync();
-    const { merged } = mergePortfolioContentWithVault(cloud.content, vault, {});
     return {
       pushedToCloud: true,
-      totalPosts: merged.blogPosts.length,
-      note: `Cloud database synced (${merged.blogPosts.length} blog posts loaded).`,
+      totalPosts: cloud.content.blogPosts.length,
+      note: `Cloud database refreshed (${cloud.content.blogPosts.length} blog posts loaded directly from Firestore).`,
     };
   }
 
@@ -1701,28 +1369,18 @@ export async function syncLocalAndCloudPortfolio(): Promise<{
 
   if (!isCloudAdmin) {
     throw new Error(
-      'Sign in with Google Admin below/sidebar once so your browser can push local posts and images to Cloud Firestore (Vercel).',
+      'Sign in with Google Admin below/sidebar once so your browser can push local posts and images to Cloud Firestore.',
     );
   }
 
-  const vault = await readPersistentVaultAsync();
   const cloudData = await fetchPortfolioContentFromFirestore(true);
-  const { merged: withVault } = mergePortfolioContentWithVault(
-    localData.content,
-    vault,
-    localData.deletedDocIds || {},
-  );
-  const combinedDeleted = combineDeletedDocIdsMap(
-    localData.deletedDocIds || {},
-    (vault.deletedDocIds || {}) as Record<string, string[]>,
-  );
   const mergedContent = cloudData.isSeeded
     ? mergePortfolioContentNonDestructive(
-        withVault,
+        localData.content,
         cloudData.content,
-        combinedDeleted,
+        localData.deletedDocIds || {},
       )
-    : withVault;
+    : localData.content;
 
   // 1) Persist merged content into local Express DB
   await fetch('/api/portfolio/sync', {
@@ -1734,15 +1392,14 @@ export async function syncLocalAndCloudPortfolio(): Promise<{
     body: JSON.stringify({ content: mergedContent, mode: 'merge' }),
   });
 
-  // 2) Push merged content up to Cloud Firestore so Vercel stays 100% up to date
+  // 2) Push merged content up to Cloud Firestore so production stays in sync
   await writeFullContentToFirestore(mergedContent, []);
-  await recordFullContentInVault(mergedContent);
   writeCachedPortfolioFallback(mergedContent);
 
   return {
     pushedToCloud: true,
     totalPosts: mergedContent.blogPosts.length,
-    note: `Synced ${mergedContent.blogPosts.length} blog posts, projects, and settings between Local DB and Cloud Firestore!`,
+    note: `Synced ${mergedContent.blogPosts.length} blog posts, projects, and settings between Local DB and Cloud Firestore.`,
   };
 }
 
@@ -1794,7 +1451,7 @@ export async function fetchContactMessages(): Promise<ContactMessageItem[]> {
   }
 
   if (memoryAdminToken && !(await canMirrorToFirestoreAsAdmin())) {
-    return [];
+    throw requireCloudAdminError('read contact inquiries');
   }
 
   try {

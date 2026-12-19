@@ -94,6 +94,7 @@ export function slugifyId(raw: string, fallbackPrefix = 'item'): string {
 }
 
 export const MAX_DATA_URL_LENGTH = 750_000;
+export const MAX_REMOTE_URL_LENGTH = 2_048;
 
 export function isSafeDataUrl(url: string): boolean {
   const trimmed = url.trim();
@@ -170,6 +171,10 @@ export function sanitizeSiteSettings(input: SiteSettings): {
     return { valid: false, error: 'Brand name, full name, role, and email are required.' };
   }
 
+  if (!input.resumePdfUrl.trim()) {
+    return { valid: false, error: 'Resume PDF URL is required.' };
+  }
+
   const payload: SiteSettings = {
     brandName: clampString(input.brandName, 60),
     fullName: clampString(input.fullName, 120),
@@ -184,12 +189,16 @@ export function sanitizeSiteSettings(input: SiteSettings): {
     githubHandle: clampString(input.githubHandle, 160),
     resumePdfUrl: clampString(
       input.resumePdfUrl,
-      input.resumePdfUrl.trim().toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500,
+      input.resumePdfUrl.trim().toLowerCase().startsWith('data:')
+        ? MAX_DATA_URL_LENGTH
+        : MAX_REMOTE_URL_LENGTH,
     ),
     resumeFileName: clampString(input.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf', 200),
     heroPortraitUrl: clampString(
       input.heroPortraitUrl,
-      input.heroPortraitUrl.trim().toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500,
+      input.heroPortraitUrl.trim().toLowerCase().startsWith('data:')
+        ? MAX_DATA_URL_LENGTH
+        : MAX_REMOTE_URL_LENGTH,
     ),
     heroGreeting: clampString(input.heroGreeting || "Hi, I'm", 80),
     heroBio: clampString(input.heroBio || 'DevOps & Cloud Engineer', 1000),
@@ -282,7 +291,9 @@ export function sanitizeEducationItem(item: EducationItem, fallbackOrder = 0) {
 
 export function sanitizeTrainingCourse(item: TrainingCourseItem, fallbackOrder = 0) {
   const rawImg = (item.certificateImage || '').trim();
-  const maxUrlLen = rawImg.toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500;
+  const maxUrlLen = rawImg.toLowerCase().startsWith('data:')
+    ? MAX_DATA_URL_LENGTH
+    : MAX_REMOTE_URL_LENGTH;
   const safeImg = isSafeUrl(rawImg) ? clampString(rawImg, maxUrlLen) : '/certificates/devops-cloud-bongodev.svg';
   const fallbackName = !safeImg
     ? ''
@@ -316,7 +327,9 @@ export function sanitizeExperienceItem(item: ExperienceItem, fallbackOrder = 0) 
 
 export function sanitizeProjectItem(item: ProjectItem, fallbackOrder = 0) {
   const rawImg = (item.image || '').trim();
-  const maxImgLen = rawImg.toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500;
+  const maxImgLen = rawImg.toLowerCase().startsWith('data:')
+    ? MAX_DATA_URL_LENGTH
+    : MAX_REMOTE_URL_LENGTH;
   return {
     title: clampString(item.title || 'Project', 200),
     category: clampString(item.category || 'Cloud & IaC', 80),
@@ -344,7 +357,9 @@ export function sanitizeSkillCategory(item: SkillCategory, fallbackOrder = 0) {
 
 export function sanitizeBlogPost(item: BlogPost, fallbackOrder = 0) {
   const rawMedia = (item.mediaUrl || '').trim();
-  const maxMediaLen = rawMedia.toLowerCase().startsWith('data:') ? MAX_DATA_URL_LENGTH : 500;
+  const maxMediaLen = rawMedia.toLowerCase().startsWith('data:')
+    ? MAX_DATA_URL_LENGTH
+    : MAX_REMOTE_URL_LENGTH;
   const safeMediaUrl = isSafeUrl(rawMedia) ? clampString(rawMedia, maxMediaLen) : '';
   const mediaType =
     !safeMediaUrl || item.mediaType === 'none'
@@ -688,6 +703,28 @@ export function validateUploadFile(
       valid: false,
       error: `Unsupported file type (${resolvedMime || 'unknown'}).`,
     };
+  }
+  const lowerName = (file.name || '').trim().toLowerCase();
+  const dotIdx = lowerName.lastIndexOf('.');
+  if (dotIdx >= 0) {
+    const ext = lowerName.slice(dotIdx);
+    const extMime = EXT_TO_MIME[ext];
+    if (extMime) {
+      if (!ALLOWED_UPLOAD_MIMES[kind].includes(extMime)) {
+        return {
+          valid: false,
+          error: `Unsupported file extension (${ext}) for ${kind}.`,
+        };
+      }
+      const normExt = extMime === 'image/jpg' ? 'image/jpeg' : extMime;
+      const normResolved = resolvedMime === 'image/jpg' ? 'image/jpeg' : resolvedMime;
+      if (normExt !== normResolved) {
+        return {
+          valid: false,
+          error: `File extension (${ext}) does not match file type (${resolvedMime}).`,
+        };
+      }
+    }
   }
   return { valid: true, resolvedMime };
 }

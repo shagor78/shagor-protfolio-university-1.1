@@ -23,6 +23,7 @@ import {
   ExperienceItem,
   HeroStackTile,
   HeroStat,
+  PortfolioContent,
   ProjectItem,
   SkillCategory,
   TrainingCourseItem,
@@ -31,6 +32,7 @@ import {
 import {
   deleteBlogComment,
   deleteCmsDocument,
+  deleteUnreferencedStorageAsset,
   fetchBlogComments,
   formatCmsError,
   saveBlogPost,
@@ -49,6 +51,11 @@ import {
   splitCommaOrLineList,
   splitLines,
 } from '../../utils/cmsValidation';
+import {
+  downloadFileSafely,
+  isPdfAssetUrl,
+  openFileInNewTabSafely,
+} from '../../utils/mediaUtils';
 import { MediaUploadField } from './MediaUploadField';
 import { PdfCanvasViewer } from '../PdfCanvasViewer';
 
@@ -295,12 +302,20 @@ export function HeroStatsEditor({
               visibility={item.visibility}
               onEdit={() => setEditing(item)}
               onToggleVisibility={async () => {
-                await saveHeroStat({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                await onSaved();
+                try {
+                  await saveHeroStat({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to update KPI stat visibility.') });
+                }
               }}
               onDelete={async () => {
-                await deleteCmsDocument('heroStats', item.id);
-                await onSaved();
+                try {
+                  await deleteCmsDocument('heroStats', item.id);
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete KPI stat.') });
+                }
               }}
             />
           </div>
@@ -448,12 +463,20 @@ export function HeroStackTilesEditor({
               visibility={item.visibility}
               onEdit={() => setEditing(item)}
               onToggleVisibility={async () => {
-                await saveHeroStackTile({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                await onSaved();
+                try {
+                  await saveHeroStackTile({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to update stack tile visibility.') });
+                }
               }}
               onDelete={async () => {
-                await deleteCmsDocument('heroStackTiles', item.id);
-                await onSaved();
+                try {
+                  await deleteCmsDocument('heroStackTiles', item.id);
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete stack tile.') });
+                }
               }}
             />
           </div>
@@ -473,8 +496,10 @@ export function EducationEditor({
 }) {
   const [editing, setEditing] = useState<EducationItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const startNew = () =>
+  const startNew = () => {
+    setStatus(null);
     setEditing({
       id: `edu-${Date.now()}`,
       degree: '',
@@ -484,15 +509,23 @@ export function EducationEditor({
       order: items.length,
       visibility: 'public',
     });
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing || !editing.degree.trim()) return;
+    if (!editing || !editing.degree.trim()) {
+      setStatus({ type: 'err', text: 'Degree / Program is required.' });
+      return;
+    }
     setSaving(true);
+    setStatus(null);
     try {
       await saveEducationItem(editing);
       await onSaved();
       setEditing(null);
+      setStatus({ type: 'ok', text: 'Education entry saved.' });
+    } catch (err) {
+      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to save education entry.') });
     } finally {
       setSaving(false);
     }
@@ -512,6 +545,8 @@ export function EducationEditor({
           <span>Add Education</span>
         </button>
       </div>
+
+      <StatusAlert message={status} />
 
       {editing && (
         <form onSubmit={handleSave} className="rounded-xl border border-sky-400/35 bg-[#071133] p-4 space-y-3">
@@ -539,7 +574,7 @@ export function EducationEditor({
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 cursor-pointer">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
+            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer">
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{saving ? 'Saving...' : 'Save Education'}</span>
             </button>
@@ -560,14 +595,25 @@ export function EducationEditor({
               visibility={item.visibility}
               visibleLabel="Visible on Site"
               hiddenLabel="Hidden"
-              onEdit={() => setEditing(item)}
+              onEdit={() => {
+                setStatus(null);
+                setEditing(item);
+              }}
               onToggleVisibility={async () => {
-                await saveEducationItem({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                await onSaved();
+                try {
+                  await saveEducationItem({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to update education visibility.') });
+                }
               }}
               onDelete={async () => {
-                await deleteCmsDocument('educationItems', item.id);
-                await onSaved();
+                try {
+                  await deleteCmsDocument('educationItems', item.id);
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete education entry.') });
+                }
               }}
             />
           </div>
@@ -586,24 +632,16 @@ function deriveTitleFromFileName(fileName: string): string {
 
 export function TrainingCoursesEditor({
   items,
+  portfolioContent,
   onSaved,
 }: {
   items: TrainingCourseItem[];
+  portfolioContent?: PortfolioContent;
   onSaved: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState<TrainingCourseItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
-  const isPdfCourse = (url: string, fileName?: string) => {
-    const cleanUrl = url.trim().toLowerCase().split('?')[0];
-    const cleanFile = (fileName || '').trim().toLowerCase();
-    return (
-      cleanUrl.startsWith('data:application/pdf') ||
-      cleanUrl.endsWith('.pdf') ||
-      cleanFile.endsWith('.pdf')
-    );
-  };
 
   const startNew = () => {
     setStatus(null);
@@ -625,6 +663,8 @@ export function TrainingCoursesEditor({
       setStatus({ type: 'err', text: 'Please enter a course title before saving.' });
       return;
     }
+    const previousUrl = items.find((item) => item.id === editing.id)?.certificateImage || '';
+    const nextUrl = editing.certificateImage.trim();
     setSaving(true);
     setStatus(null);
     try {
@@ -632,9 +672,15 @@ export function TrainingCoursesEditor({
         ...editing,
         title: editing.title.trim(),
         provider: editing.provider.trim() || 'Certification',
-        certificateImage: editing.certificateImage.trim(),
+        certificateImage: nextUrl,
         certificateFileName: editing.certificateFileName.trim(),
       });
+      if (portfolioContent && previousUrl && previousUrl !== nextUrl) {
+        void deleteUnreferencedStorageAsset(portfolioContent, previousUrl, {
+          collection: 'trainingCourses',
+          id: editing.id,
+        });
+      }
       await onSaved();
       setEditing(null);
       setStatus({ type: 'ok', text: 'Training course and certificate saved.' });
@@ -700,18 +746,26 @@ export function TrainingCoursesEditor({
                 certificateFileName: fileName,
               };
               setEditing(updated);
+              const previousUrl = editing.certificateImage;
               const existsInList = items.some((item) => item.id === updated.id);
               if (existsInList && updated.title.trim()) {
                 setSaving(true);
                 setStatus(null);
                 try {
                   await saveTrainingCourse(updated);
+                  if (portfolioContent && previousUrl && previousUrl !== url) {
+                    void deleteUnreferencedStorageAsset(portfolioContent, previousUrl, {
+                      collection: 'trainingCourses',
+                      id: updated.id,
+                    });
+                  }
                   await onSaved();
                   setStatus({ type: 'ok', text: `Certificate "${fileName}" uploaded and saved.` });
                 } catch (err) {
+                  setEditing(editing);
                   setStatus({
                     type: 'err',
-                    text: formatCmsError(err, 'Uploaded, but saving failed. Click Save Course to retry.'),
+                    text: formatCmsError(err, 'Uploaded, but saving failed. Previous certificate preserved.'),
                   });
                 } finally {
                   setSaving(false);
@@ -741,8 +795,7 @@ export function TrainingCoursesEditor({
 
       <div className="divide-y divide-white/10">
         {items.map((item) => {
-          const isPdf = isPdfCourse(item.certificateImage, item.certificateFileName);
-          const isDataUrl = item.certificateImage.trim().toLowerCase().startsWith('data:');
+          const isPdf = isPdfAssetUrl(item.certificateImage, item.certificateFileName);
           return (
             <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -770,28 +823,32 @@ export function TrainingCoursesEditor({
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {item.certificateImage && (
-                  isDataUrl ? (
-                    <a
-                      href={item.certificateImage}
-                      download={item.certificateFileName || `${item.title}.${isPdf ? 'pdf' : 'png'}`}
-                      aria-label={`Download ${item.title} certificate`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 hover:text-white"
-                    >
-                      <Download className="h-3 w-3" aria-hidden="true" />
-                      <span>Download</span>
-                    </a>
-                  ) : (
-                    <a
-                      href={item.certificateImage}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openFileInNewTabSafely(item.certificateImage)}
                       aria-label={`View ${item.title} certificate in a new tab`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 hover:text-white"
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 hover:text-white cursor-pointer"
                     >
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       <span>View</span>
-                    </a>
-                  )
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void downloadFileSafely(
+                          item.certificateImage,
+                          item.certificateFileName || `${item.title}.${isPdf ? 'pdf' : 'png'}`,
+                          isPdf ? '.pdf' : '.png',
+                        )
+                      }
+                      aria-label={`Download ${item.title} certificate`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15 hover:text-white cursor-pointer"
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      <span>Download</span>
+                    </button>
+                  </>
                 )}
                 <ItemActions
                   id={item.id}
@@ -812,6 +869,12 @@ export function TrainingCoursesEditor({
                   onDelete={async () => {
                     try {
                       await deleteCmsDocument('trainingCourses', item.id);
+                      if (portfolioContent && item.certificateImage) {
+                        void deleteUnreferencedStorageAsset(portfolioContent, item.certificateImage, {
+                          collection: 'trainingCourses',
+                          id: item.id,
+                        });
+                      }
                       await onSaved();
                     } catch (err) {
                       setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete course.') });
@@ -839,8 +902,10 @@ export function ExperienceEditor({
   const [tagsText, setTagsText] = useState('');
   const [highlightsText, setHighlightsText] = useState('');
   const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const openEditor = (item: ExperienceItem) => {
+    setStatus(null);
     setEditing({ ...item });
     setTagsText(item.tags.join(', '));
     setHighlightsText(joinLines(item.highlights));
@@ -863,8 +928,12 @@ export function ExperienceEditor({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing || !editing.role.trim() || !editing.company.trim()) return;
+    if (!editing || !editing.role.trim() || !editing.company.trim()) {
+      setStatus({ type: 'err', text: 'Role title and company are required.' });
+      return;
+    }
     setSaving(true);
+    setStatus(null);
     try {
       const payload: ExperienceItem = {
         ...editing,
@@ -875,6 +944,9 @@ export function ExperienceEditor({
       await saveExperienceItem(payload);
       await onSaved();
       setEditing(null);
+      setStatus({ type: 'ok', text: 'Experience entry saved.' });
+    } catch (err) {
+      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to save experience entry.') });
     } finally {
       setSaving(false);
     }
@@ -892,6 +964,8 @@ export function ExperienceEditor({
           <span>Add Role</span>
         </button>
       </div>
+
+      <StatusAlert message={status} />
 
       {editing && (
         <form onSubmit={handleSave} className="rounded-xl border border-sky-400/35 bg-[#071133] p-5 space-y-4">
@@ -949,7 +1023,7 @@ export function ExperienceEditor({
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 cursor-pointer">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
+            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer">
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{saving ? 'Saving...' : 'Save Experience'}</span>
             </button>
@@ -970,12 +1044,20 @@ export function ExperienceEditor({
               visibility={item.visibility}
               onEdit={() => openEditor(item)}
               onToggleVisibility={async () => {
-                await saveExperienceItem({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                await onSaved();
+                try {
+                  await saveExperienceItem({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to update experience visibility.') });
+                }
               }}
               onDelete={async () => {
-                await deleteCmsDocument('experiences', item.id);
-                await onSaved();
+                try {
+                  await deleteCmsDocument('experiences', item.id);
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete experience entry.') });
+                }
               }}
             />
           </div>
@@ -988,9 +1070,11 @@ export function ExperienceEditor({
 /* 5. PROJECTS EDITOR */
 export function ProjectsEditor({
   items,
+  portfolioContent,
   onSaved,
 }: {
   items: ProjectItem[];
+  portfolioContent?: PortfolioContent;
   onSaved: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState<ProjectItem | null>(null);
@@ -1031,15 +1115,24 @@ export function ProjectsEditor({
       setStatus({ type: 'err', text: 'Please enter a project title and summary.' });
       return;
     }
+    const previousUrl = items.find((item) => item.id === editing.id)?.image || '';
+    const nextUrl = (editing.image || '').trim();
     setSaving(true);
     setStatus(null);
     try {
       await saveProjectItem({
         ...editing,
+        image: nextUrl,
         stack: splitCommaOrLineList(stackText),
         architectureHighlights: splitLines(highlightsText),
         deliverables: splitLines(deliverablesText),
       });
+      if (portfolioContent && previousUrl && previousUrl !== nextUrl) {
+        void deleteUnreferencedStorageAsset(portfolioContent, previousUrl, {
+          collection: 'projects',
+          id: editing.id,
+        });
+      }
       await onSaved();
       setEditing(null);
       setStatus({ type: 'ok', text: 'Project saved.' });
@@ -1102,12 +1195,48 @@ export function ProjectsEditor({
           <MediaUploadField
             id="prj-img"
             label="Project Cover Image (Optional)"
-            helperText="Upload a screenshot or architecture diagram from your computer (PNG, JPG, WEBP, SVG) or paste a URL."
+            helperText="Upload a screenshot or architecture diagram (PNG, JPG, WEBP, GIF, SVG) or paste a URL."
             kind="project"
-            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg"
             value={editing.image || ''}
             mediaTypeHint="image"
-            onUploaded={({ url }) => setEditing({ ...editing, image: url })}
+            onUploaded={async ({ url, fileName }) => {
+              const previousUrl = editing.image || '';
+              const updated: ProjectItem = {
+                ...editing,
+                image: url,
+                stack: splitCommaOrLineList(stackText),
+                architectureHighlights: splitLines(highlightsText),
+                deliverables: splitLines(deliverablesText),
+              };
+              const existsInList = items.some((p) => p.id === updated.id);
+              if (existsInList && updated.title.trim() && updated.summary.trim()) {
+                setSaving(true);
+                setStatus(null);
+                try {
+                  await saveProjectItem(updated);
+                  setEditing(updated);
+                  if (portfolioContent && previousUrl && previousUrl !== url) {
+                    void deleteUnreferencedStorageAsset(portfolioContent, previousUrl, {
+                      collection: 'projects',
+                      id: updated.id,
+                    });
+                  }
+                  await onSaved();
+                  setStatus({ type: 'ok', text: `Project image "${fileName}" uploaded and saved.` });
+                } catch (err) {
+                  setStatus({
+                    type: 'err',
+                    text: formatCmsError(err, 'Uploaded image, but failed to save project. Previous image preserved.'),
+                  });
+                } finally {
+                  setSaving(false);
+                }
+              } else {
+                setEditing(updated);
+                setStatus({ type: 'ok', text: `Image "${fileName}" uploaded — click Save Project to publish.` });
+              }
+            }}
             onUrlChange={(url) => setEditing({ ...editing, image: url })}
             onClear={() => setEditing({ ...editing, image: '' })}
           />
@@ -1135,7 +1264,7 @@ export function ProjectsEditor({
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 cursor-pointer">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
+            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer">
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{saving ? 'Saving...' : 'Save Project'}</span>
             </button>
@@ -1180,6 +1309,12 @@ export function ProjectsEditor({
               onDelete={async () => {
                 try {
                   await deleteCmsDocument('projects', item.id);
+                  if (portfolioContent && item.image) {
+                    void deleteUnreferencedStorageAsset(portfolioContent, item.image, {
+                      collection: 'projects',
+                      id: item.id,
+                    });
+                  }
                   await onSaved();
                 } catch (err) {
                   setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete project.') });
@@ -1204,8 +1339,10 @@ export function SkillsEditor({
   const [editing, setEditing] = useState<SkillCategory | null>(null);
   const [skillsText, setSkillsText] = useState('');
   const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const openEditor = (item: SkillCategory) => {
+    setStatus(null);
     setEditing({ ...item });
     setSkillsText(item.skills.join(', '));
   };
@@ -1222,8 +1359,12 @@ export function SkillsEditor({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing || !editing.title.trim()) return;
+    if (!editing || !editing.title.trim()) {
+      setStatus({ type: 'err', text: 'Skill category title is required.' });
+      return;
+    }
     setSaving(true);
+    setStatus(null);
     try {
       await saveSkillCategory({
         ...editing,
@@ -1231,6 +1372,9 @@ export function SkillsEditor({
       });
       await onSaved();
       setEditing(null);
+      setStatus({ type: 'ok', text: 'Skill category saved.' });
+    } catch (err) {
+      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to save skill category.') });
     } finally {
       setSaving(false);
     }
@@ -1248,6 +1392,8 @@ export function SkillsEditor({
           <span>Add Skill Card</span>
         </button>
       </div>
+
+      <StatusAlert message={status} />
 
       {editing && (
         <form onSubmit={handleSave} className="rounded-xl border border-sky-400/35 bg-[#071133] p-5 space-y-4">
@@ -1271,7 +1417,7 @@ export function SkillsEditor({
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 cursor-pointer">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
+            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer">
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{saving ? 'Saving...' : 'Save Skills'}</span>
             </button>
@@ -1292,12 +1438,20 @@ export function SkillsEditor({
               visibility={item.visibility}
               onEdit={() => openEditor(item)}
               onToggleVisibility={async () => {
-                await saveSkillCategory({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                await onSaved();
+                try {
+                  await saveSkillCategory({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to update skill category visibility.') });
+                }
               }}
               onDelete={async () => {
-                await deleteCmsDocument('skillCategories', item.id);
-                await onSaved();
+                try {
+                  await deleteCmsDocument('skillCategories', item.id);
+                  await onSaved();
+                } catch (err) {
+                  setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete skill category.') });
+                }
               }}
             />
           </div>
@@ -1312,9 +1466,11 @@ const ADMIN_BLOG_PAGE_SIZE = 25;
 
 export function BlogPostsEditor({
   items,
+  portfolioContent,
   onSaved,
 }: {
   items: BlogPost[];
+  portfolioContent?: PortfolioContent;
   onSaved: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState<BlogPost | null>(null);
@@ -1432,11 +1588,14 @@ export function BlogPostsEditor({
       setStatus({ type: 'err', text: 'Please enter a short title and description.' });
       return;
     }
+    const previousUrl = items.find((item) => item.id === editing.id)?.mediaUrl || '';
+    const nextUrl = (editing.mediaUrl || '').trim();
     setSaving(true);
     setStatus(null);
     try {
       await saveBlogPost({
         ...editing,
+        mediaUrl: nextUrl,
         category: editing.category.trim() || 'Cloud & IaC',
         date:
           editing.date.trim() ||
@@ -1446,9 +1605,15 @@ export function BlogPostsEditor({
             year: 'numeric',
           }),
       });
+      if (portfolioContent && previousUrl && previousUrl !== nextUrl) {
+        void deleteUnreferencedStorageAsset(portfolioContent, previousUrl, {
+          collection: 'blogPosts',
+          id: editing.id,
+        });
+      }
       await onSaved();
       setEditing(null);
-      setStatus({ type: 'ok', text: 'Blog post published at the top of your feed.' });
+      setStatus({ type: 'ok', text: 'Blog post published and saved to database.' });
     } catch (err) {
       setStatus({ type: 'err', text: formatCmsError(err, 'Failed to save blog post.') });
     } finally {
@@ -1540,12 +1705,40 @@ export function BlogPostsEditor({
             accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
             value={editing.mediaUrl}
             mediaTypeHint={editing.mediaType}
-            onUploaded={({ url, mediaType }) => {
-              setEditing({
+            onUploaded={async ({ url, fileName, mediaType }) => {
+              const previousUrl = editing.mediaUrl;
+              const updated: BlogPost = {
                 ...editing,
                 mediaUrl: url,
                 mediaType: mediaType === 'video' ? 'video' : 'image',
-              });
+              };
+              const existsInList = items.some((p) => p.id === updated.id);
+              if (existsInList && updated.title.trim() && updated.excerpt.trim()) {
+                setSaving(true);
+                setStatus(null);
+                try {
+                  await saveBlogPost(updated);
+                  setEditing(updated);
+                  if (portfolioContent && previousUrl && previousUrl !== url) {
+                    void deleteUnreferencedStorageAsset(portfolioContent, previousUrl, {
+                      collection: 'blogPosts',
+                      id: updated.id,
+                    });
+                  }
+                  await onSaved();
+                  setStatus({ type: 'ok', text: `Media "${fileName}" uploaded and saved to post.` });
+                } catch (err) {
+                  setStatus({
+                    type: 'err',
+                    text: formatCmsError(err, 'Uploaded media, but failed to save post. Previous media preserved.'),
+                  });
+                } finally {
+                  setSaving(false);
+                }
+              } else {
+                setEditing(updated);
+                setStatus({ type: 'ok', text: `Media "${fileName}" uploaded — click Publish Post to save.` });
+              }
             }}
             onUrlChange={(url) => {
               const lower = url.toLowerCase();
@@ -1561,7 +1754,7 @@ export function BlogPostsEditor({
 
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setEditing(null)} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-slate-300 cursor-pointer">Cancel</button>
-            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer">
+            <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 disabled:opacity-60 cursor-pointer">
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{saving ? 'Publishing...' : 'Publish Post'}</span>
             </button>
@@ -1650,12 +1843,26 @@ export function BlogPostsEditor({
                   visibility={item.visibility}
                   onEdit={() => openEditor(item)}
                   onToggleVisibility={async () => {
-                    await saveBlogPost({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
-                    await onSaved();
+                    try {
+                      await saveBlogPost({ ...item, visibility: item.visibility === 'draft' ? 'public' : 'draft' });
+                      await onSaved();
+                    } catch (err) {
+                      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to update post visibility.') });
+                    }
                   }}
                   onDelete={async () => {
-                    await deleteCmsDocument('blogPosts', item.id);
-                    await onSaved();
+                    try {
+                      await deleteCmsDocument('blogPosts', item.id);
+                      if (portfolioContent && item.mediaUrl) {
+                        void deleteUnreferencedStorageAsset(portfolioContent, item.mediaUrl, {
+                          collection: 'blogPosts',
+                          id: item.id,
+                        });
+                      }
+                      await onSaved();
+                    } catch (err) {
+                      setStatus({ type: 'err', text: formatCmsError(err, 'Failed to delete blog post.') });
+                    }
                   }}
                 />
               </div>

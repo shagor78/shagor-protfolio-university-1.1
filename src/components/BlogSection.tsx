@@ -161,12 +161,13 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activePost]);
 
-  const handleToggleLike = (postId: string) => {
-    const currentlyLiked = likedIds.includes(postId);
+  const handleToggleLike = async (postId: string) => {
+    const prevLiked = likedIds;
+    const currentlyLiked = prevLiked.includes(postId);
     const delta: 1 | -1 = currentlyLiked ? -1 : 1;
     const nextLiked = currentlyLiked
-      ? likedIds.filter((id) => id !== postId)
-      : [...likedIds, postId];
+      ? prevLiked.filter((id) => id !== postId)
+      : [...prevLiked, postId];
 
     setLikedIds(nextLiked);
     if (typeof window !== 'undefined') {
@@ -176,7 +177,18 @@ export function BlogSection({ onBackToPortfolio }: BlogSectionProps) {
       ...prev,
       [postId]: (prev[postId] || 0) + delta,
     }));
-    void toggleBlogPostLike(postId, delta);
+
+    const ok = await toggleBlogPostLike(postId, delta);
+    if (!ok) {
+      setLikedIds(prevLiked);
+      if (typeof window !== 'undefined') {
+        writeStorageIdList(window.localStorage, LIKED_STORAGE_KEY, prevLiked);
+      }
+      setLikeOffsets((prev) => ({
+        ...prev,
+        [postId]: (prev[postId] || 0) - delta,
+      }));
+    }
   };
 
   const handleSubmitComment = async (e: React.FormEvent, postId: string) => {

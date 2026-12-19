@@ -2,6 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, FileText, Loader2 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import {
+  dataUrlToUint8Array,
+  downloadFileSafely,
+  isDataUrl,
+  openFileInNewTabSafely,
+} from '../utils/mediaUtils';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -43,10 +49,39 @@ export function PdfCanvasViewer({
 
     const renderPdf = async () => {
       try {
-        loadingTask = pdfjsLib.getDocument({
-          url,
-          withCredentials: false,
-        });
+        const trimmedUrl = url.trim();
+        if (isDataUrl(trimmedUrl)) {
+          loadingTask = pdfjsLib.getDocument({ data: dataUrlToUint8Array(trimmedUrl) });
+        } else {
+          try {
+            loadingTask = pdfjsLib.getDocument({
+              url: trimmedUrl,
+              withCredentials: false,
+            });
+            await loadingTask.promise;
+          } catch (directErr) {
+            if (cancelled) return;
+            try {
+              if (loadingTask) {
+                await loadingTask.destroy().catch(() => undefined);
+                loadingTask = null;
+              }
+              const res = await fetch(trimmedUrl, {
+                method: 'GET',
+                mode: 'cors',
+                cache: 'no-store',
+              });
+              if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+              }
+              const buffer = await res.arrayBuffer();
+              if (cancelled) return;
+              loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
+            } catch {
+              throw directErr;
+            }
+          }
+        }
         const pdfDoc = await loadingTask.promise;
         if (cancelled) return;
 
@@ -172,26 +207,27 @@ export function PdfCanvasViewer({
             {fileName || 'PDF Document Ready'}
           </div>
           <p className="text-xs text-slate-300">
-            Inline preview could not be rendered here, but you can open or download the PDF directly.
+            {error.toLowerCase().includes('cors') || error.toLowerCase().includes('failed to fetch')
+              ? 'Cross-origin access blocked inline preview (if using Firebase Storage, apply cors.json). You can still open or download the PDF directly.'
+              : 'Inline preview could not be rendered here, but you can open or download the PDF directly.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-            <a
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400"
+            <button
+              type="button"
+              onClick={() => openFileInNewTabSafely(url)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-400 cursor-pointer"
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Open in New Tab</span>
-            </a>
-            <a
-              href={url}
-              download={fileName || 'document.pdf'}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/15"
+            </button>
+            <button
+              type="button"
+              onClick={() => void downloadFileSafely(url, fileName || 'document.pdf', '.pdf')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/15 cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Download PDF</span>
-            </a>
+            </button>
           </div>
         </div>
       )}

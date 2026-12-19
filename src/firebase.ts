@@ -1,6 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const resolvedConfig = {
@@ -21,12 +22,14 @@ const resolvedDatabaseId = (
 ).trim();
 
 export const firebaseProjectId = resolvedConfig.projectId;
+export const firebaseStorageBucket = resolvedConfig.storageBucket;
 const app = initializeApp(resolvedConfig);
 export const auth = getAuth(app);
 export const db =
   resolvedDatabaseId && resolvedDatabaseId !== '(default)'
     ? getFirestore(app, resolvedDatabaseId)
     : getFirestore(app);
+export const storage = getStorage(app);
 export const googleAuthProvider = new GoogleAuthProvider();
 
 export enum OperationType {

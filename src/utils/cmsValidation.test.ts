@@ -297,4 +297,55 @@ test('isValidAdminLoginIdentifier and formatFirebaseAuthError handle static Fire
   assert.equal(opNotAllowed.includes('Sign in with Google Admin'), true);
 });
 
+test('sanitizeSiteSettings rejects empty resumePdfUrl and preserves long Firebase Storage URLs', () => {
+  const emptyResume = sanitizeSiteSettings({
+    ...DEFAULT_SITE_SETTINGS,
+    resumePdfUrl: '   ',
+  });
+  assert.equal(emptyResume.valid, false);
 
+  const longStorageUrl = `https://firebasestorage.googleapis.com/v0/b/shagor-portfolio.firebasestorage.app/o/portfolio%2Fresume%2F1799999999999-abc12345-${'resume_'.repeat(60)}2026.pdf?alt=media&token=${'a'.repeat(120)}`;
+  assert.equal(longStorageUrl.length > 500, true);
+  assert.equal(longStorageUrl.length < 2048, true);
+
+  const savedSettings = sanitizeSiteSettings({
+    ...DEFAULT_SITE_SETTINGS,
+    resumePdfUrl: longStorageUrl,
+  });
+  assert.equal(savedSettings.valid, true);
+  assert.equal(savedSettings.payload?.resumePdfUrl, longStorageUrl);
+
+  const savedProject = sanitizeProjectItem({
+    ...PROJECTS[0],
+    image: longStorageUrl.replace('.pdf', '.png'),
+  });
+  assert.equal(savedProject.image, longStorageUrl.replace('.pdf', '.png'));
+
+  const savedBlog = sanitizeBlogPost({
+    ...BLOG_POSTS[0],
+    mediaUrl: longStorageUrl.replace('.pdf', '.webp'),
+    mediaType: 'image',
+  });
+  assert.equal(savedBlog.mediaUrl, longStorageUrl.replace('.pdf', '.webp'));
+});
+
+test('validateUploadFile rejects mismatched file extension vs MIME type', () => {
+  const spoofedPdf = validateUploadFile(
+    { name: 'invoice.pdf', type: 'image/png', size: 2048 },
+    'certificate',
+  );
+  assert.equal(spoofedPdf.valid, false);
+
+  const spoofedImage = validateUploadFile(
+    { name: 'diagram.png', type: 'application/pdf', size: 2048 },
+    'project',
+  );
+  assert.equal(spoofedImage.valid, false);
+
+  const validWebp = validateUploadFile(
+    { name: 'architecture.webp', type: 'image/webp', size: 2048 },
+    'project',
+  );
+  assert.equal(validWebp.valid, true);
+  assert.equal(validWebp.resolvedMime, 'image/webp');
+});

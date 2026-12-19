@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Plus, Save, Trash2 } from 'lucide-react';
-import { SiteSettings } from '../../data/resumeData';
-import { saveSiteSettings } from '../../services/portfolioService';
+import { PortfolioContent, SiteSettings } from '../../data/resumeData';
+import {
+  deleteUnreferencedStorageAsset,
+  formatCmsError,
+  saveSiteSettings,
+} from '../../services/portfolioService';
 import { MediaUploadField } from './MediaUploadField';
 
 interface SettingsFormProps {
   settings: SiteSettings;
+  portfolioContent?: PortfolioContent;
   onSaved: () => Promise<void>;
 }
 
@@ -70,7 +75,7 @@ function TextareaField({
   );
 }
 
-export function ProfileNavbarEditor({ settings, onSaved }: SettingsFormProps) {
+export function ProfileNavbarEditor({ settings, portfolioContent, onSaved }: SettingsFormProps) {
   const [draft, setDraft] = useState<SiteSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -85,16 +90,23 @@ export function ProfileNavbarEditor({ settings, onSaved }: SettingsFormProps) {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const prevResumeUrl = settings.resumePdfUrl;
     setSaving(true);
     setStatusMsg(null);
     try {
       await saveSiteSettings(draft);
+      if (portfolioContent && prevResumeUrl && prevResumeUrl !== draft.resumePdfUrl) {
+        void deleteUnreferencedStorageAsset(portfolioContent, prevResumeUrl, {
+          collection: 'settings',
+          field: 'resumePdfUrl',
+        });
+      }
       await onSaved();
       setStatusMsg({ type: 'ok', text: 'Brand, profile, and resume PDF saved.' });
     } catch (err) {
       setStatusMsg({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Failed to save settings.',
+        text: formatCmsError(err, 'Failed to save settings.'),
       });
     } finally {
       setSaving(false);
@@ -144,6 +156,7 @@ export function ProfileNavbarEditor({ settings, onSaved }: SettingsFormProps) {
           value={draft.resumePdfUrl}
           fileName={draft.resumeFileName}
           onUploaded={({ url, fileName }) => {
+            const prevResumeUrl = draft.resumePdfUrl;
             const nextSettings: SiteSettings = {
               ...draft,
               resumePdfUrl: url,
@@ -153,7 +166,15 @@ export function ProfileNavbarEditor({ settings, onSaved }: SettingsFormProps) {
             setStatusMsg(null);
             setSaving(true);
             void saveSiteSettings(nextSettings)
-              .then(() => onSaved())
+              .then(() => {
+                if (portfolioContent && prevResumeUrl && prevResumeUrl !== url) {
+                  void deleteUnreferencedStorageAsset(portfolioContent, prevResumeUrl, {
+                    collection: 'settings',
+                    field: 'resumePdfUrl',
+                  });
+                }
+                return onSaved();
+              })
               .then(() => {
                 setStatusMsg({
                   type: 'ok',
@@ -163,10 +184,7 @@ export function ProfileNavbarEditor({ settings, onSaved }: SettingsFormProps) {
               .catch((err) => {
                 setStatusMsg({
                   type: 'err',
-                  text:
-                    err instanceof Error
-                      ? err.message
-                      : 'Uploaded PDF, but failed to save settings.',
+                  text: formatCmsError(err, 'Uploaded PDF, but failed to save settings.'),
                 });
               })
               .finally(() => setSaving(false));
@@ -215,7 +233,7 @@ export function ProfileNavbarEditor({ settings, onSaved }: SettingsFormProps) {
 export function HeroCopyEditor({ settings, onSaved }: SettingsFormProps) {
   const [draft, setDraft] = useState<SiteSettings>(settings);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     setDraft(settings);
@@ -224,11 +242,13 @@ export function HeroCopyEditor({ settings, onSaved }: SettingsFormProps) {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setSaved(null);
+    setStatusMsg(null);
     try {
       await saveSiteSettings(draft);
       await onSaved();
-      setSaved('Hero copy & button labels updated.');
+      setStatusMsg({ type: 'ok', text: 'Hero copy & button labels updated.' });
+    } catch (err) {
+      setStatusMsg({ type: 'err', text: formatCmsError(err, 'Failed to save hero copy.') });
     } finally {
       setSaving(false);
     }
@@ -253,10 +273,15 @@ export function HeroCopyEditor({ settings, onSaved }: SettingsFormProps) {
       <TextareaField id="hero-bio" label="Hero Bio Paragraph" value={draft.heroBio} onChange={(v) => setDraft({ ...draft, heroBio: v })} rows={3} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {saved ? (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
-            <Check className="h-4 w-4" aria-hidden="true" />
-            {saved}
+        {statusMsg ? (
+          <span
+            role="status"
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+              statusMsg.type === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+            }`}
+          >
+            {statusMsg.type === 'ok' && <Check className="h-4 w-4" aria-hidden="true" />}
+            {statusMsg.text}
           </span>
         ) : (
           <span />
@@ -277,7 +302,7 @@ export function HeroCopyEditor({ settings, onSaved }: SettingsFormProps) {
 export function AboutCopyEditor({ settings, onSaved }: SettingsFormProps) {
   const [draft, setDraft] = useState<SiteSettings>(settings);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     setDraft(settings);
@@ -312,11 +337,13 @@ export function AboutCopyEditor({ settings, onSaved }: SettingsFormProps) {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setSaved(null);
+    setStatusMsg(null);
     try {
       await saveSiteSettings(draft);
       await onSaved();
-      setSaved('About narrative and card visibility saved.');
+      setStatusMsg({ type: 'ok', text: 'About narrative and card visibility saved.' });
+    } catch (err) {
+      setStatusMsg({ type: 'err', text: formatCmsError(err, 'Failed to save About settings.') });
     } finally {
       setSaving(false);
     }
@@ -451,10 +478,15 @@ export function AboutCopyEditor({ settings, onSaved }: SettingsFormProps) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {saved ? (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
-            <Check className="h-4 w-4" aria-hidden="true" />
-            {saved}
+        {statusMsg ? (
+          <span
+            role="status"
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+              statusMsg.type === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+            }`}
+          >
+            {statusMsg.type === 'ok' && <Check className="h-4 w-4" aria-hidden="true" />}
+            {statusMsg.text}
           </span>
         ) : (
           <span />
@@ -485,7 +517,7 @@ export function SectionHeadingEditor({
 }) {
   const [draft, setDraft] = useState<SiteSettings>(settings);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     setDraft(settings);
@@ -494,11 +526,13 @@ export function SectionHeadingEditor({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setSaved(false);
+    setStatusMsg(null);
     try {
       await saveSiteSettings(draft);
       await onSaved();
-      setSaved(true);
+      setStatusMsg({ type: 'ok', text: 'Saved' });
+    } catch (err) {
+      setStatusMsg({ type: 'err', text: formatCmsError(err, 'Failed to save section headings.') });
     } finally {
       setSaving(false);
     }
@@ -530,11 +564,16 @@ export function SectionHeadingEditor({
           ),
         )}
       </div>
-      <div className="flex items-center justify-between gap-3">
-        {saved ? (
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
-            <Check className="h-4 w-4" aria-hidden="true" />
-            Saved
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {statusMsg ? (
+          <span
+            role="status"
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+              statusMsg.type === 'ok' ? 'text-emerald-300' : 'text-rose-300'
+            }`}
+          >
+            {statusMsg.type === 'ok' && <Check className="h-4 w-4" aria-hidden="true" />}
+            {statusMsg.text}
           </span>
         ) : (
           <span />

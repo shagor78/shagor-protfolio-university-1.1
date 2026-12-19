@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Download,
   ExternalLink,
   FileText,
   Film,
@@ -10,6 +11,13 @@ import {
 } from 'lucide-react';
 import { uploadPortfolioFile } from '../../services/portfolioService';
 import { UploadKind } from '../../utils/cmsValidation';
+import {
+  downloadFileSafely,
+  getSafeDownloadFileName,
+  isDataUrl,
+  isPdfAssetUrl,
+  openFileInNewTabSafely,
+} from '../../utils/mediaUtils';
 import { PdfCanvasViewer } from '../PdfCanvasViewer';
 
 interface MediaUploadFieldProps {
@@ -37,15 +45,11 @@ function inferPreviewKind(
 ): 'pdf' | 'video' | 'image' | 'none' {
   if (!url.trim()) return 'none';
   if (hint === 'video') return 'video';
-  const cleanUrl = url.trim().toLowerCase().split('?')[0];
-  const cleanName = (fileName || '').trim().toLowerCase();
-  if (
-    cleanUrl.startsWith('data:application/pdf') ||
-    cleanUrl.endsWith('.pdf') ||
-    cleanName.endsWith('.pdf')
-  ) {
+  if (isPdfAssetUrl(url, fileName)) {
     return 'pdf';
   }
+  const cleanUrl = url.trim().toLowerCase().split('#')[0].split('?')[0];
+  const cleanName = (fileName || '').trim().toLowerCase();
   if (
     cleanUrl.startsWith('data:video/') ||
     cleanUrl.endsWith('.mp4') ||
@@ -56,6 +60,16 @@ function inferPreviewKind(
     cleanName.endsWith('.mov')
   ) {
     return 'video';
+  }
+  try {
+    if (cleanUrl.includes('/o/')) {
+      const decoded = decodeURIComponent(cleanUrl.split('/o/')[1] || '').toLowerCase();
+      if (decoded.endsWith('.mp4') || decoded.endsWith('.webm') || decoded.endsWith('.mov')) {
+        return 'video';
+      }
+    }
+  } catch {
+    // Ignore malformed percent-encoding
   }
   return 'image';
 }
@@ -75,19 +89,36 @@ export function MediaUploadField({
 }: MediaUploadFieldProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [previewImgFailed, setPreviewImgFailed] = useState(false);
+
+  useEffect(() => {
+    setPreviewImgFailed(false);
+  }, [value]);
 
   const previewKind = inferPreviewKind(value, fileName, mediaTypeHint);
-  const isEmbeddedDataUrl = value.trim().toLowerCase().startsWith('data:');
+  const isEmbeddedDataUrl = isDataUrl(value);
+  const isFirebaseStorageUrl = value.trim().startsWith('https://firebasestorage.googleapis.com/');
+  const displayFileName =
+    fileName ||
+    (isEmbeddedDataUrl
+      ? 'Embedded file ready'
+      : value
+        ? getSafeDownloadFileName(value, undefined, previewKind === 'pdf' ? '.pdf' : '')
+        : 'No file uploaded yet');
 
   const handleFileSelected = async (file: File | undefined) => {
     if (!file) return;
     setError(null);
     setSuccessMsg(null);
     setUploading(true);
+    setUploadProgress(0);
     try {
-      const res = await uploadPortfolioFile(file, kind);
+      const res = await uploadPortfolioFile(file, kind, {
+        onProgress: (percent) => setUploadProgress(percent),
+      });
       const detectedType: 'image' | 'video' | 'pdf' = res.mimeType.startsWith('video/')
         ? 'video'
         : res.mimeType === 'application/pdf'
@@ -103,6 +134,7 @@ export function MediaUploadField({
       setError(err instanceof Error ? err.message : 'File upload failed.');
     } finally {
       setUploading(false);
+      setUploadProgress(0);
       if (inputRef.current) {
         inputRef.current.value = '';
       }
@@ -148,17 +180,16 @@ export function MediaUploadField({
           </div>
           <div className="min-w-0">
             <div className="truncate text-xs font-semibold text-white">
-              {fileName ||
-                (isEmbeddedDataUrl
-                  ? 'Embedded file ready'
-                  : value
-                    ? value.split('/').pop()
-                    : 'No file uploaded yet')}
+              {displayFileName}
             </div>
             <div className="truncate text-[11px] text-slate-400">
-              {isEmbeddedDataUrl
-                ? 'Uploaded file stored inline for cloud persistence'
-                : value || 'Select a file from your computer'}
+              {uploading
+                ? `Uploading... ${uploadProgress}%`
+                : isFirebaseStorageUrl
+                  ? 'Stored persistently in Firebase Cloud Storage'
+                  : isEmbeddedDataUrl
+                    ? 'Legacy embedded file (re-upload to move to Cloud Storage)'
+                    : value || 'Select a file from your computer'}
             </div>
           </div>
         </div>
@@ -179,19 +210,31 @@ export function MediaUploadField({
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-400 disabled:opacity-60 cursor-pointer"
           >
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{uploading ? 'Uploading...' : 'Upload from PC'}</span>
+            <span>{uploading ? `Uploading ${uploadProgress}%` : 'Upload from PC'}</span>
           </button>
         </div>
       </div>
+
+      {uploading && (
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div
+            className="h-full rounded-full bg-sky-400 transition-all duration-150"
+            style={{ width: `${Math.max(4, uploadProgress)}%` }}
+          />
+        </div>
+      )}
 
       {onUrlChange && (
         <input
           type="text"
           value={isEmbeddedDataUrl ? '' : value}
-          onChange={(e) => onUrlChange(e.target.value)}
+          onChange={(e) => {
+            setError(null);
+            onUrlChange(e.target.value);
+          }}
           placeholder={
             isEmbeddedDataUrl
-              ? 'Uploaded file embedded inline (or paste https://... URL to replace)'
+              ? 'Legacy embedded file (upload a new file or paste https://... URL to replace)'
               : 'Or paste /uploads/... or https://... URL'
           }
           aria-label={`${label} URL`}
@@ -220,12 +263,20 @@ export function MediaUploadField({
       {/* Compact Live Preview */}
       {previewKind === 'image' && value && (
         <div className="overflow-hidden rounded-lg border border-white/10 bg-[#050d28] p-2">
-          <img
-            src={value}
-            alt="Uploaded asset preview"
-            referrerPolicy="no-referrer"
-            className="max-h-44 w-full rounded object-contain"
-          />
+          {previewImgFailed ? (
+            <div className="flex flex-col items-center justify-center gap-1.5 py-6 text-center text-xs text-slate-400">
+              <ImageIcon className="h-5 w-5 text-slate-500" aria-hidden="true" />
+              <span>Preview could not be loaded. Check that the URL is public and reachable.</span>
+            </div>
+          ) : (
+            <img
+              src={value}
+              alt="Uploaded asset preview"
+              referrerPolicy="no-referrer"
+              onError={() => setPreviewImgFailed(true)}
+              className="max-h-44 w-full rounded object-contain"
+            />
+          )}
         </div>
       )}
 
@@ -237,33 +288,29 @@ export function MediaUploadField({
 
       {previewKind === 'pdf' && value && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between rounded-lg border border-white/10 bg-[#071133] px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#071133] px-3 py-2 text-xs">
             <span className="inline-flex min-w-0 items-center gap-2 text-slate-200">
               <FileText className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
-              <span className="truncate">
-                PDF ready: {fileName || (isEmbeddedDataUrl ? 'certificate.pdf' : value.split('/').pop())}
-              </span>
+              <span className="truncate">PDF ready: {displayFileName}</span>
             </span>
-            {!isEmbeddedDataUrl ? (
-              <a
-                href={value}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-1 font-semibold text-sky-300 hover:text-white"
+            <div className="flex shrink-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={() => openFileInNewTabSafely(value)}
+                className="inline-flex items-center gap-1 font-semibold text-sky-300 hover:text-white cursor-pointer"
               >
-                <span>Open in New Tab</span>
+                <span>Open</span>
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-            ) : (
-              <a
-                href={value}
-                download={fileName || 'document.pdf'}
-                className="inline-flex shrink-0 items-center gap-1 font-semibold text-sky-300 hover:text-white"
+              </button>
+              <button
+                type="button"
+                onClick={() => void downloadFileSafely(value, fileName || 'document.pdf', '.pdf')}
+                className="inline-flex items-center gap-1 font-semibold text-sky-300 hover:text-white cursor-pointer"
               >
-                <span>Download PDF</span>
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
-            )}
+                <span>Download</span>
+                <Download className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
           </div>
           <PdfCanvasViewer url={value} fileName={fileName} maxPages={1} compact />
         </div>

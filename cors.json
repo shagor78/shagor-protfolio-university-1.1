@@ -1,0 +1,13 @@
+[
+  {
+    "origin": [
+      "https://www.shagor-portfolio.bond",
+      "https://shagor-portfolio.bond",
+      "http://localhost:3000",
+      "http://127.0.0.1:3000"
+    ],
+    "method": ["GET", "HEAD"],
+    "responseHeader": ["Content-Type", "Content-Disposition", "Content-Length", "Accept-Ranges", "Content-Range"],
+    "maxAgeSeconds": 3600
+  }
+]

@@ -1,0 +1,84 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'infopersonal.wrok@gmail.com' ||
+        request.auth.token.email == 'shagor.cst@gmail.com' ||
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidImage() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 15 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(png|jpeg|jpg|webp|gif|svg\\+xml)');
+    }
+
+    function isValidPdf() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 15 * 1024 * 1024 &&
+        request.resource.contentType == 'application/pdf';
+    }
+
+    function isValidCertificate() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 15 * 1024 * 1024 &&
+        (
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType.matches('image/(png|jpeg|jpg|webp|svg\\+xml)')
+        );
+    }
+
+    function isValidBlogMedia() {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 30 * 1024 * 1024 &&
+        (
+          request.resource.contentType.matches('image/(png|jpeg|jpg|webp|gif)') ||
+          request.resource.contentType.matches('video/(mp4|webm|quicktime)')
+        );
+    }
+
+    match /portfolio/resume/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidPdf();
+      allow delete: if isAdmin();
+    }
+
+    match /portfolio/certificate/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidCertificate();
+      allow delete: if isAdmin();
+    }
+
+    match /portfolio/project/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
+    }
+
+    match /portfolio/blog/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidBlogMedia();
+      allow delete: if isAdmin();
+    }
+  }
+}

@@ -16,6 +16,7 @@ import {
   ContactFormErrors,
   validateContactForm,
 } from '../utils/portfolioLogic';
+import { downloadFileSafely } from '../utils/mediaUtils';
 
 export function ContactSection() {
   const { publicContent } = usePortfolio();
@@ -187,14 +188,20 @@ export function ContactSection() {
                   <ExternalLink className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
                 </a>
               )}
-              <a
-                href={settings.resumePdfUrl}
-                download={settings.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf'}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/50 hover:bg-white/10"
+              <button
+                type="button"
+                onClick={() =>
+                  void downloadFileSafely(
+                    settings.resumePdfUrl,
+                    settings.resumeFileName || 'MD_Shagor_Islam_DevOps_Resume_2026.pdf',
+                    '.pdf',
+                  )
+                }
+                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/50 hover:bg-white/10 cursor-pointer"
               >
                 <span>Download CV</span>
                 <Download className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-              </a>
+              </button>
             </div>
           </div>
 

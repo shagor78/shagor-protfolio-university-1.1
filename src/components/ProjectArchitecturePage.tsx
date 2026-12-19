@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, ExternalLink, Server } from 'lucide-react';
 import { usePortfolio } from '../context/PortfolioContext';
 
@@ -13,6 +13,7 @@ export function ProjectArchitecturePage({
 }: ProjectArchitecturePageProps) {
   const { publicContent } = usePortfolio();
   const { projects, settings } = publicContent;
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const project = projects.find((item) => item.id === projectId) ?? null;
 
@@ -86,11 +87,12 @@ export function ProjectArchitecturePage({
 
         {/* Top Editorial Visual Banner */}
         <div className="overflow-hidden rounded-xl border border-white/10 bg-gradient-to-br from-[#0e266d] via-[#17286e] to-[#2e1e6b] shadow-xl">
-          {project.image ? (
+          {project.image && failedImageUrl !== project.image ? (
             <img
               src={project.image}
               alt={`${project.title} architecture visual`}
               referrerPolicy="no-referrer"
+              onError={() => setFailedImageUrl(project.image ?? null)}
               className="aspect-[16/9] w-full object-cover"
             />
           ) : (

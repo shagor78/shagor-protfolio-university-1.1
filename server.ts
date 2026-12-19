@@ -188,15 +188,17 @@ async function startServer() {
     '/uploads',
     (req, res, next) => {
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Accept-Ranges', 'bytes');
       const lowerPath = req.path.toLowerCase();
       if (lowerPath.endsWith('.pdf')) {
+        res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', 'inline');
       } else if (lowerPath.endsWith('.svg')) {
         res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
       }
       next();
     },
-    express.static(UPLOADS_DIR, { maxAge: '7d' }),
+    express.static(UPLOADS_DIR, { maxAge: '1h' }),
   );
 
   // Admin Username/Password Authentication & Credentials API
@@ -337,6 +339,7 @@ async function startServer() {
   // Portfolio Database API (Local Persistent Storage)
   app.get('/api/portfolio', async (req: Request, res: Response) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const isAdmin = await verifyAdminRequest(req);
       const data = localDb.getPortfolioContent(isAdmin);
       res.json(data);
@@ -496,6 +499,7 @@ async function startServer() {
 
   app.get('/api/blog/comments', async (req: Request, res: Response) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const isAdmin = await verifyAdminRequest(req);
       const comments = localDb.listBlogComments(undefined, isAdmin);
       res.json({ comments });
@@ -506,6 +510,7 @@ async function startServer() {
 
   app.get('/api/blog/:id/comments', async (req: Request, res: Response) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const isAdmin = await verifyAdminRequest(req);
       const comments = localDb.listBlogComments(String(req.params.id || ''), isAdmin);
       res.json({ comments });
@@ -566,6 +571,7 @@ async function startServer() {
 
   app.get('/api/contact', async (req: Request, res: Response) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const authorized = await verifyAdminRequest(req);
       if (!authorized) {
         res.status(401).json({ error: 'Administrator sign-in is required to view inquiries.' });

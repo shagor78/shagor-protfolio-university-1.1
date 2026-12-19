@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowUpRight,
   ExternalLink,
@@ -10,6 +10,7 @@ import { buildProjectArchitectureHref } from '../utils/portfolioLogic';
 export function ProjectsSection() {
   const { publicContent } = usePortfolio();
   const { settings, projects } = publicContent;
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   return (
     <section
@@ -42,13 +43,21 @@ export function ProjectsSection() {
                 className="group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0b1947]/85 transition-all duration-200 hover:-translate-y-1 hover:border-sky-400/45"
               >
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-gradient-to-br from-[#0e266d] via-[#17286e] to-[#2e1e6b]">
-                  {project.image ? (
-                    <img
-                      src={project.image}
-                      alt={`${project.title} architecture visual`}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
+                  {project.image && !failedImages[project.image] ? (
+                    (() => {
+                      const imgUrl = project.image;
+                      return (
+                        <img
+                          src={imgUrl}
+                          alt={`${project.title} architecture visual`}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedImages((prev) => ({ ...prev, [imgUrl]: true }))
+                          }
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                      );
+                    })()
                   ) : (
                     <div className="flex h-full w-full flex-col justify-between p-6">
                       <div className="flex items-center justify-between text-xs font-mono text-sky-300/90">
