@@ -8,7 +8,9 @@ import {
   Loader2,
   Trash2,
   Upload,
+  UserCheck,
 } from 'lucide-react';
+import { usePortfolio } from '../../context/PortfolioContext';
 import { uploadPortfolioFile } from '../../services/portfolioService';
 import { UploadKind } from '../../utils/cmsValidation';
 import {
@@ -87,8 +89,10 @@ export function MediaUploadField({
   onUrlChange,
   onClear,
 }: MediaUploadFieldProps) {
+  const { signInAdmin } = usePortfolio();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [signingInGoogle, setSigningInGoogle] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -245,9 +249,33 @@ export function MediaUploadField({
       {error && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-400/35 bg-rose-950/45 px-3 py-2 text-xs text-rose-200"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-rose-400/35 bg-rose-950/45 px-3 py-2.5 text-xs text-rose-200"
         >
-          {error}
+          <span className="min-w-0 flex-1 leading-relaxed">{error}</span>
+          {error.toLowerCase().includes('google admin') && (
+            <button
+              type="button"
+              disabled={signingInGoogle}
+              onClick={() => {
+                setSigningInGoogle(true);
+                void signInAdmin()
+                  .then(() => {
+                    setError(null);
+                    setSuccessMsg('Signed in with Google Admin. Click "Upload from PC" to upload your file.');
+                  })
+                  .catch((signErr) => {
+                    setError(
+                      signErr instanceof Error ? signErr.message : 'Google Admin sign-in failed.',
+                    );
+                  })
+                  .finally(() => setSigningInGoogle(false));
+              }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-sky-400 disabled:opacity-60 cursor-pointer"
+            >
+              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{signingInGoogle ? 'Signing in...' : 'Sign in with Google Admin'}</span>
+            </button>
+          )}
         </div>
       )}
 

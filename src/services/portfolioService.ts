@@ -114,15 +114,23 @@ const ALL_CMS_COLLECTIONS: CmsCollectionName[] = [
 
 let expressProbePromise: Promise<boolean> | null = null;
 let expressKnownAvailable: boolean | null = null;
+let expressProbeFailedAt = 0;
+const EXPRESS_NEGATIVE_CACHE_MS = 30_000;
 
 function isJsonResponse(response: Response): boolean {
   const ct = (response.headers.get('content-type') || '').toLowerCase();
   return ct.includes('application/json');
 }
 
-async function isExpressBackendAvailable(): Promise<boolean> {
-  if (expressKnownAvailable !== null) {
-    return expressKnownAvailable;
+async function isExpressBackendAvailable(options?: { recheck?: boolean }): Promise<boolean> {
+  if (expressKnownAvailable === true) {
+    return true;
+  }
+  const expiredNegative =
+    expressKnownAvailable === false &&
+    (options?.recheck || Date.now() - expressProbeFailedAt >= EXPRESS_NEGATIVE_CACHE_MS);
+  if (expressKnownAvailable === false && !expiredNegative) {
+    return false;
   }
   if (!expressProbePromise) {
     expressProbePromise = (async () => {
@@ -133,10 +141,14 @@ async function isExpressBackendAvailable(): Promise<boolean> {
         });
         const available = res.ok && isJsonResponse(res);
         expressKnownAvailable = available;
+        expressProbeFailedAt = available ? 0 : Date.now();
         return available;
       } catch {
         expressKnownAvailable = false;
+        expressProbeFailedAt = Date.now();
         return false;
+      } finally {
+        expressProbePromise = null;
       }
     })();
   }
@@ -1169,12 +1181,23 @@ export async function uploadPortfolioFile(
         storagePath: objectPath,
       };
     } catch (err) {
-      throw new Error(formatStorageError(err, firebaseStorageBucket));
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      // If running with the local Express backend and the Firebase Storage bucket isn't enabled/deployed yet,
+      // fall through cleanly to Express /api/upload instead of failing dev uploads.
+      const canFallbackToExpress =
+        (code === 'storage/bucket-not-found' || code === 'storage/unauthorized') &&
+        (await isExpressBackendAvailable({ recheck: true }));
+      if (!canFallbackToExpress) {
+        throw new Error(formatStorageError(err, firebaseStorageBucket));
+      }
     }
   }
 
-  // Local Express development fallback when not signed into Firebase Admin.
-  if (await isExpressBackendAvailable()) {
+  // Local Express development fallback when not signed into Firebase Admin (or Storage bucket not enabled yet).
+  if (await isExpressBackendAvailable({ recheck: true })) {
     const authHeader = await getAdminAuthHeader();
     const response = await fetch(`/api/upload?kind=${encodeURIComponent(kind)}`, {
       method: 'POST',

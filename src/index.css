@@ -552,13 +552,28 @@
   color: #157a47;
 }
 
-[data-theme='light'] .bg-rose-950\/40 {
+[data-theme='light'] .bg-rose-950\/40,
+[data-theme='light'] .bg-rose-950\/45,
+[data-theme='light'] .bg-rose-950\/50 {
   background-color: #fdecef;
 }
 
+[data-theme='light'] .text-rose-100,
 [data-theme='light'] .text-rose-200,
 [data-theme='light'] .text-rose-300 {
-  color: #b91c48;
+  color: #9f1239;
+}
+
+[data-theme='light'] .bg-amber-950\/40 {
+  background-color: #fff7e6;
+}
+
+[data-theme='light'] .border-amber-400\/45 {
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+[data-theme='light'] .text-amber-100 {
+  color: #92400e;
 }
 
 [data-theme='light'] .focus\:border-sky-400:focus {
